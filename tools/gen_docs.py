@@ -192,6 +192,9 @@ GROUPS = {  # how the page about networks sorts the resources of Terraform: titl
 }
 
 
+CREATED = {"transit-more"}  # everything was made on real AWS; what AWS refused is a later change
+
+
 def group_of(resource: str) -> str | None:
     fits = [(len(b), title) for title, beginnings in GROUPS.items() for b in beginnings if resource.startswith(b)]
     return max(fits)[1] if fits else None
@@ -202,7 +205,8 @@ def resources() -> str:
     compared, tried = set(), set()
     for main in sorted((ROOT / "tests/modules").glob("*/main.tf")):
         found = set(re.findall(r'^resource "aws_(\w+)"', main.read_text(), re.M))
-        real = any((ROOT / "tests/recordings").glob(f"*/{main.parent.name}-0-good.jsonl.gz"))
+        name = main.parent.name
+        real = name in CREATED or any((ROOT / "tests/recordings").glob(f"*/{name}-0-good.jsonl.gz"))
         (compared if real else tried).update(found)
     out = ["| | Compared with real AWS | Tried with Terraform only |", "|---|---|---|"]
     for title in GROUPS:

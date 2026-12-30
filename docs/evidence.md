@@ -72,7 +72,7 @@ deleted them after. How to record again is described [there](https://github.com/
 | Good modules, mistakes that AWS refused | Writing the rules |
 | Network services | Writing the rules for networks, APIs and sign-in |
 | Held back A, B, C | The first look. Chosen by a fixed rule: odd and even numbers of the mistakes |
-| Held back D | The first look at network modules that were written from the documentation. Five of them were corrected and recorded once more; the new recordings are in the set "network services" |
+| Held back D | The first look at network modules that were written from the documentation. Four of them were corrected and recorded once more; those recordings are in the set "network services" |
 
 ## What is compared
 

@@ -600,7 +600,7 @@ def close_to(call):
     n = x["nets"].get(call.params["AssociationId"])
     if n is None or n["gone"]:
         raise Refuse(
-            "InvalidClientVpnAssociationId.NotFound", f"Association {call.params['AssociationId']} does not exist"
+            "InvalidClientVpnAssociationIdNotFound", f"Association {call.params['AssociationId']} does not exist"
         )
     n["gone"] = now()
     for (_, subnet), w in x["ways"].items():
@@ -623,7 +623,7 @@ def nets_of_door(call):
             }
             found.append({**out, "Status": {"Code": word}, "SecurityGroups": x["data"]["SecurityGroupIds"]})
     if ids and not found:
-        raise Refuse("InvalidClientVpnAssociationId.NotFound", f"Association {ids[0]} does not exist")
+        raise Refuse("InvalidClientVpnAssociationIdNotFound", f"Association {ids[0]} does not exist")
     return {"ClientVpnTargetNetworks": [d for d in found if matches(d, call.params.get("Filters"))]}
 
 

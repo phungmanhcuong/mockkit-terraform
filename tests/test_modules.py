@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -87,3 +88,32 @@ def test_a_missing_operation_says_so_at_once():
                 answer["Error"]["Code"] == "NotInMockkitTerraform"
                 and answer["ResponseMetadata"]["HTTPStatusCode"] == 400
             )
+
+
+def test_a_deleted_vpn_network_is_gone_for_terraform():
+    """The provider waits 4 minutes, asks again, and knows one code for "it is gone". The module laptops shows it too, but takes
+    16 minutes, so it does not run every time."""
+    from botocore.exceptions import ClientError
+
+    with mock.AwsMock() as aws:
+        ec2 = aws.client("ec2")
+        certificate = aws.client("acm").request_certificate(DomainName="vpn.example.com")["CertificateArn"]
+        door = ec2.create_client_vpn_endpoint(
+            ClientCidrBlock="10.200.0.0/22",
+            ServerCertificateArn=certificate,
+            AuthenticationOptions=[
+                {
+                    "Type": "certificate-authentication",
+                    "MutualAuthentication": {"ClientRootCertificateChainArn": certificate},
+                }
+            ],
+            ConnectionLogOptions={"Enabled": False},
+        )["ClientVpnEndpointId"]
+        subnet = ec2.describe_subnets()["Subnets"][0]["SubnetId"]
+        net = ec2.associate_client_vpn_target_network(ClientVpnEndpointId=door, SubnetId=subnet)["AssociationId"]
+        ec2.disassociate_client_vpn_target_network(ClientVpnEndpointId=door, AssociationId=net)
+        with pytest.raises(ClientError) as e:
+            for _ in range(60):
+                ec2.describe_client_vpn_target_networks(ClientVpnEndpointId=door, AssociationIds=[net])
+                time.sleep(0.5)
+        assert e.value.response["Error"]["Code"] == "InvalidClientVpnAssociationIdNotFound"

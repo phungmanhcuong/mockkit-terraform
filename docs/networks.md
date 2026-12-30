@@ -57,7 +57,7 @@ The modules behind this table are in [`tests/modules`](../tests/modules). [test_
 | An HTTP/2 target group in an HTTP listener of VPC Lattice | `can only be used in an HTTPS listener` |
 | A health check for a private or reserved address | `IPv4 address 192.0.2.1 is forbidden` |
 | Two multivalue records with the same name and the same address | `a multivalue answer rrset exists with the same name, type, and value` |
-| A bucket with logs of WAF or VPC Lattice is deleted without `force_destroy` | `The bucket you tried to delete is not empty` |
+| A bucket with the logs of a WAF, a VPC or VPC Lattice is deleted without `force_destroy` | `The bucket you tried to delete is not empty` |
 
 All of them were found by real AWS in the modules of this page. The last one is easy to miss: AWS makes an empty folder in the bucket when
 logging is switched on, so the bucket is not empty even if no log ever arrives.

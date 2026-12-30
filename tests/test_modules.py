@@ -16,14 +16,18 @@ import pytest
 from mockkit_terraform import mock
 
 MODULES = sorted(p.parent for p in (Path(__file__).parent / "modules").glob("*/main.tf"))
-SLOW = {"laptops", "cloud-wan"}  # the AWS provider sleeps for 4 minutes and more, whatever AWS answers. MOCKKIT_SLOW=1 runs them too
+SLOW = {
+    "laptops",
+    "cloud-wan",
+}  # the AWS provider sleeps for 4 minutes and more, whatever AWS answers. MOCKKIT_SLOW=1 runs them too
 
 try:
     mock.terraform_program()
     missing = False
 except FileNotFoundError:
     missing = True
-wanted = [m for m in MODULES if m.name not in SLOW or os.environ.get("MOCKKIT_SLOW")]
+only = os.environ.get("MOCKKIT_MODULES", "").split()  # for a quick look: MOCKKIT_MODULES="vpn dns"
+wanted = [m for m in MODULES if (m.name in only if only else m.name not in SLOW or os.environ.get("MOCKKIT_SLOW"))]
 
 
 @pytest.fixture(scope="module")

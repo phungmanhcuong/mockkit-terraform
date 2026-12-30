@@ -671,6 +671,12 @@ def server(call):
                 n["PrivateDnsName"] = name
                 for a in n.get("PrivateIpAddresses") or []:
                     a["PrivateDnsName"] = private_name(call, a["PrivateIpAddress"])
+                for a in (n, *(n.get("PrivateIpAddresses") or [])):
+                    if not a.get("Association"):
+                        a.pop("Association", None)
+                    elif i.get("PublicDnsName"):
+                        a["Association"]["PublicDnsName"] = i["PublicDnsName"]
+                n["Attachment"]["DeleteOnTermination"] = n["Attachment"].get("DeviceIndex") in (0, "0")
                 if first:
                     n["Attachment"]["Status"] = "attaching"
                 if n["Attachment"].get("DeviceIndex") in (0, "0"):
@@ -772,6 +778,32 @@ def no_empty_tags(call):
     for r in call.answer.get("SecurityGroupRules") or []:
         if not r.get("Tags"):
             r.pop("Tags", None)
+
+
+@before("ec2", "DisassociateVpcCidrBlock")
+def routes_of_block(call):
+    """moto wants a route for this block in every table, also in those that never had one."""
+    ec2, id_ = call.state(), call.params["AssociationId"]
+    for vpc in ec2.vpcs.values():
+        block = vpc._cidr_block_association_set.get(id_, {}).get("cidr_block") or ""
+        for table in [t for t in ec2.route_tables.copy().values() if t.vpc_id == vpc.id and "::/" in block]:
+            if not any(block == r.destination_ipv6_cidr_block for r in table.routes):
+                ec2.create_route(table.id, None, destination_ipv6_cidr_block=block, local=True)
+
+
+@after("ec2", "DisassociateVpcCidrBlock")
+def border(call):
+    if call.answer.get("Ipv6CidrBlockAssociation"):
+        call.answer["Ipv6CidrBlockAssociation"]["NetworkBorderGroup"] = call.region
+
+
+@before("ec2", "DetachInternetGateway")
+def not_attached(call):
+    p = call.params
+    gate = call.state().internet_gateways.get(p["InternetGatewayId"])
+    if gate is not None and (gate.vpc is None or gate.vpc.id != p["VpcId"]):
+        text = f"resource {gate.id} is not attached to network {p['VpcId']}"
+        raise Refuse("Gateway.NotAttached", text)
 
 
 @after("ec2", "AssociateVpcCidrBlock")

@@ -2,7 +2,7 @@
 
 import re
 
-from .layer import Ready, Refuse, before, now
+from .layer import Ready, Refuse, after, before, now
 from .people import fits
 from .shelves import SHELVES, deepcopy, ec2_id, page, pick, shelf, since
 
@@ -73,6 +73,7 @@ class Kind:
     def make(self, call, tag_kind=None, **data):
         id_ = data.pop("id", None) or ec2_id(self.prefix)
         x = {"id": id_, "born": now(), "gone": None, "tags": tags_asked(call, tag_kind), "data": data}
+        x["type"] = tag_kind
         self.shelf(call)[id_] = x
         return x
 
@@ -120,6 +121,20 @@ def with_token(call, answer):
 def everywhere(id_):
     """The thing with this ID, in any region."""
     return next((s[id_] for s in list(SHELVES.values()) if isinstance(s.get(id_), dict) and "tags" in s[id_]), None)
+
+
+@after("ec2", "DescribeTags")
+def all_tags(call):
+    if call.answer.get("NextToken"):
+        return
+    for (service, region, kind), things in list(SHELVES.items()):
+        if (service, region) != ("ec2", call.region) or not kind.startswith("thing "):
+            continue
+        for x in things.values():
+            if x["gone"] or not x.get("type"):
+                continue
+            tags = [{**t, "ResourceId": x["id"], "ResourceType": x["type"]} for t in x["tags"]]
+            call.answer["Tags"] += [t for t in tags if matches(t, call.params.get("Filters"))]
 
 
 @before("ec2", "CreateTags", "DeleteTags")

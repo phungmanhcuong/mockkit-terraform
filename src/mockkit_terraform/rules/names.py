@@ -16,6 +16,7 @@ import string
 from urllib.parse import parse_qsl
 
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat, load_der_public_key
+from moto.backends import get_backend
 from moto.core.parse import PROTOCOL_PARSERS
 from moto.core.responses import get_service_model
 from werkzeug.datastructures import MultiDict
@@ -805,7 +806,10 @@ def check_config(c):
     wrong = None
     if c.get("IPAddress"):
         ip = ipaddress.ip_address(c["IPAddress"])
-        if not ip.is_global or ip.is_multicast:  # private, local, or only for examples
+        own = {a.public_ip for r in list(get_backend("ec2")[ACCOUNT].values()) for a in r.addresses}
+        if str(ip) in own:  # the mock gives out addresses that lead nowhere, 127.x.x.x
+            pass
+        elif not ip.is_global or ip.is_multicast:  # private, local, or only for examples
             raise Refuse("InvalidInput", f"IPv{ip.version} address {ip} is forbidden")
     if kind in (*WEB, "TCP") and not (c.get("IPAddress") or c.get("FullyQualifiedDomainName")):
         wrong = "Invalid parameter : Exactly one of [IPAddress, FullyQualifiedDomainName] must be given."

@@ -53,13 +53,12 @@ resource "aws_ec2_transit_gateway_peering_attachment" "ab" {
 }
 
 # In one region each side has an attachment of its own: only the one of the other side can be accepted.
+# Without depends_on: with it, every change of a gateway would replace the accepter, and that deletes the peering.
 data "aws_ec2_transit_gateway_peering_attachment" "ab" {
   filter {
     name   = "transit-gateway-id"
-    values = [aws_ec2_transit_gateway.this["b"].id]
+    values = [aws_ec2_transit_gateway_peering_attachment.ab.peer_transit_gateway_id]
   }
-
-  depends_on = [aws_ec2_transit_gateway_peering_attachment.ab]
 }
 
 resource "aws_ec2_transit_gateway_peering_attachment_accepter" "ab" {

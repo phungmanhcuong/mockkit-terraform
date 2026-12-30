@@ -35,7 +35,7 @@ ID = re.compile(
   |(?P<mac>\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b)
   |(?P<cfname>\bd[a-z0-9]{12,13}(?=\.cloudfront\.net))
   |(?P<lb>(?<=-)\d{8,10}(?=\.[a-z0-9-]+\.elb\.))
-  |(?P<ipname>\bip-\d{1,3}-\d{1,3}-\d{1,3}-\d{1,3}\b)
+  |(?P<ipname>\b(?:ip|ec2)-\d{1,3}-\d{1,3}-\d{1,3}-\d{1,3}\b)
   |(?P<serial>\b(?:[0-9a-f]{2}:){14,19}[0-9a-f]{2}\b)
   |(?P<ipam>\bipam-pool-(?:cidr|alloc)-[0-9a-f]{33}\b)
   |(?P<world>(?<=/listener/)[0-9a-f]{8}\b|(?<=/endpoint-group/)[0-9a-f]{12}\b)
@@ -525,7 +525,7 @@ def plan(records):
     for i, (r, m, name) in enumerate(todo):
         failed = writes(name) and r["status"] >= 400
         if r["status"] >= 500 or re.search(
-            r"Throttl|RequestLimitExceeded|SlowDown|ServiceUnavailable|OperationAborted",
+            r"Throttl|RequestLimitExceeded|SlowDown|ServiceUnavailable|OperationAborted|VpcLimitExceeded",
             r["answer"].get("Error", {}).get("Code", ""),
         ):
             out.append((r, "AWS was busy"))

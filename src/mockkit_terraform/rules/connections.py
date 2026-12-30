@@ -174,7 +174,11 @@ def modify_gate(call):
     options.pop("TransitGatewayCidrBlocks", None)
     if blocks:
         options["TransitGatewayCidrBlocks"] = sorted(blocks)
-    return {"TransitGateway": {**GATE.view(x), "State": "modifying"}}
+    for t in TABLE.shelf(call).values():
+        if t["data"]["TransitGatewayId"] == x["id"]:
+            for word in ("Association", "Propagation"):
+                t["data"][f"Default{word}RouteTable"] = options.get(word + "DefaultRouteTableId") == t["id"]
+    return {"TransitGateway": GATE.view(x, tags=False)}
 
 
 @instead("ec2", "DeleteTransitGateway")
@@ -399,6 +403,8 @@ def accept_gate_peering(call):
     x = find_peering(call)
     if x.get("source"):  # the other side has an ID of its own, and only that one can be accepted
         raise Refuse("InvalidParameterValue", f"Cannot accept {x['id']} as the source of the peering request.")
+    if x["gone"]:
+        raise Refuse("IncorrectState", f"{x['id']} is in invalid state")
     for y in (x, x.get("other") or {}):
         y.update(accepted=True, born=now())
     return {"TransitGatewayPeeringAttachment": gate_peering(x)}

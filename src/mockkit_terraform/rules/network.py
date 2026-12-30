@@ -12,7 +12,7 @@ from moto.ec2.models.elastic_network_interfaces import NetworkInterface
 from moto.ec2.models.subnets import Subnet
 from moto.ec2.utils import random_private_ip
 
-from ..layer import ACCOUNT, Refuse, after, before, now
+from ..layer import ACCOUNT, Refuse, after, backend, before, now
 from ..people import trusts
 from ..shelves import deepcopy, ec2_id, shelf, since
 
@@ -509,12 +509,28 @@ def flow_logs_changed(call):
     same_token(call) if call.operation == "CreateFlowLogs" else None
 
 
+@after("ec2", "CreateFlowLogs")
+def flow_logs_in_bucket(call):
+    """As for the logs of a WAF: AWS lets itself write into the bucket, and makes a folder at once."""
+    from .webfirewall import open_bucket
+
+    name = (call.params.get("LogDestination") or "").removeprefix("arn:aws:s3:::").split("/")[0]
+    if call.params.get("LogDestinationType") == "s3" and name in backend("s3").buckets:
+        open_bucket(call, name)
+
+
 @after("ec2", "DescribeFlowLogs")
 def flow_logs(call):
     for f in call.answer["FlowLogs"]:
         if (f.get("LogDestination") or "").count(":log-group:"):
             f["LogGroupName"] = f["LogDestination"].split(":log-group:")[1].removesuffix(":*")
         f["LogFormat"] = f.get("LogFormat") or FLOW
+        if f.get("LogDestinationType") == "s3" and not f.get("DestinationOptions"):
+            f["DestinationOptions"] = {
+                "FileFormat": "plain-text",
+                "HiveCompatiblePartitions": False,
+                "PerHourPartition": False,
+            }
         role_ok = not f.get("DeliverLogsPermissionArn") or trusts(
             f["DeliverLogsPermissionArn"], "vpc-flow-logs.amazonaws.com"
         )

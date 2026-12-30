@@ -1,0 +1,46 @@
+[project]
+name = "mockkit-terraform"
+version = "0.1.0"
+description = "An AWS on your computer for terraform test: moto, corrected to answer like real AWS, with recordings of real AWS as proof"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+readme = "README.md"
+dependencies = [
+    # Exactly this version: the rules change the inside of moto. A new version needs a run of the recordings first.
+    "moto[server]==5.2.7",
+    "boto3>=1.45",
+    "cbor2>=5.6",
+]
+
+[project.scripts]
+mockkit-terraform = "mockkit_terraform.cli:main"
+
+[project.entry-points.pytest11]
+mockkit_terraform = "mockkit_terraform.pytest_plugin"
+
+[dependency-groups]
+dev = ["pytest>=9", "ruff>=0.8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"
+xfail_strict = true
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E731", "E741", "B023"]  # short helpers next to where they are used
+
+[tool.ruff.lint.per-file-ignores]
+"src/mockkit_terraform/rules/*" = ["E501", "E402"]  # texts of AWS are long, and stay in one piece
+"src/mockkit_terraform/people.py" = ["E501"]
+"src/mockkit_terraform/layer.py" = ["E501"]
+"src/mockkit_terraform/wire.py" = ["E501"]
+"tests/*" = ["E501", "E402"]

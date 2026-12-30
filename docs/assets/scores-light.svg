@@ -1,21 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="820" height="322" viewBox="0 0 820 322" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">
-<rect width="820" height="322" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="384" viewBox="0 0 820 384" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<rect width="820" height="384" fill="#ffffff"/>
 <text x="20" y="28" font-size="16" fill="#1f2328" font-weight="600">Test flows that the mock had never seen</text>
 <text x="20" y="47" font-size="12" fill="#59636e">Values that are the same as in the answers of real AWS, in percent</text>
-<line x1="190" y1="66" x2="190" y2="260" stroke="#d1d9e0" stroke-width="1"/>
-<text x="190" y="276" font-size="11" fill="#59636e" text-anchor="middle">0</text>
-<line x1="310" y1="66" x2="310" y2="260" stroke="#d1d9e0" stroke-width="1"/>
-<text x="310" y="276" font-size="11" fill="#59636e" text-anchor="middle">25</text>
-<line x1="430" y1="66" x2="430" y2="260" stroke="#d1d9e0" stroke-width="1"/>
-<text x="430" y="276" font-size="11" fill="#59636e" text-anchor="middle">50</text>
-<line x1="550" y1="66" x2="550" y2="260" stroke="#d1d9e0" stroke-width="1"/>
-<text x="550" y="276" font-size="11" fill="#59636e" text-anchor="middle">75</text>
-<line x1="670" y1="66" x2="670" y2="260" stroke="#d1d9e0" stroke-width="1"/>
-<text x="670" y="276" font-size="11" fill="#59636e" text-anchor="middle">100</text>
+<line x1="190" y1="66" x2="190" y2="322" stroke="#d1d9e0" stroke-width="1"/>
+<text x="190" y="338" font-size="11" fill="#59636e" text-anchor="middle">0</text>
+<line x1="310" y1="66" x2="310" y2="322" stroke="#d1d9e0" stroke-width="1"/>
+<text x="310" y="338" font-size="11" fill="#59636e" text-anchor="middle">25</text>
+<line x1="430" y1="66" x2="430" y2="322" stroke="#d1d9e0" stroke-width="1"/>
+<text x="430" y="338" font-size="11" fill="#59636e" text-anchor="middle">50</text>
+<line x1="550" y1="66" x2="550" y2="322" stroke="#d1d9e0" stroke-width="1"/>
+<text x="550" y="338" font-size="11" fill="#59636e" text-anchor="middle">75</text>
+<line x1="670" y1="66" x2="670" y2="322" stroke="#d1d9e0" stroke-width="1"/>
+<text x="670" y="338" font-size="11" fill="#59636e" text-anchor="middle">100</text>
 <text x="178" y="95" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">Held back A</text>
 <text x="178" y="111" font-size="12" fill="#59636e" text-anchor="end">31 flows</text>
-<path d="M190 78 h366.6 a4 4 0 0 1 4 4 v10 a4 4 0 0 1 -4 4 h-366.6 z" fill="#8c959f"/>
-<text x="568.6" y="91" font-size="12" fill="#1f2328">77.2</text>
+<path d="M190 78 h367.0 a4 4 0 0 1 4 4 v10 a4 4 0 0 1 -4 4 h-367.0 z" fill="#8c959f"/>
+<text x="569.0" y="91" font-size="12" fill="#1f2328">77.3</text>
 <path d="M190 98 h470.2 a4 4 0 0 1 4 4 v10 a4 4 0 0 1 -4 4 h-470.2 z" fill="#1a7f37"/>
 <text x="672.2" y="111" font-size="12" fill="#1f2328">98.8</text>
 <text x="178" y="157" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">Held back B</text>
@@ -26,12 +26,18 @@
 <text x="670.8" y="173" font-size="12" fill="#1f2328">98.5</text>
 <text x="178" y="219" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">Held back C</text>
 <text x="178" y="235" font-size="12" fill="#59636e" text-anchor="end">65 flows</text>
-<path d="M190 202 h298.4 a4 4 0 0 1 4 4 v10 a4 4 0 0 1 -4 4 h-298.4 z" fill="#8c959f"/>
-<text x="500.4" y="215" font-size="12" fill="#1f2328">63.0</text>
+<path d="M190 202 h298.9 a4 4 0 0 1 4 4 v10 a4 4 0 0 1 -4 4 h-298.9 z" fill="#8c959f"/>
+<text x="500.9" y="215" font-size="12" fill="#1f2328">63.1</text>
 <path d="M190 222 h467.4 a4 4 0 0 1 4 4 v10 a4 4 0 0 1 -4 4 h-467.4 z" fill="#1a7f37"/>
 <text x="669.4" y="235" font-size="12" fill="#1f2328">98.2</text>
-<rect x="190" y="296" width="12" height="12" rx="2" fill="#8c959f"/>
-<text x="208" y="306" font-size="12" fill="#59636e">moto alone</text>
-<rect x="300" y="296" width="12" height="12" rx="2" fill="#1a7f37"/>
-<text x="318" y="306" font-size="12" fill="#59636e">mockkit-terraform, first look</text>
+<text x="178" y="281" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">Held back D</text>
+<text x="178" y="297" font-size="12" fill="#59636e" text-anchor="end">12 flows</text>
+<path d="M190 264 h229.8 a4 4 0 0 1 4 4 v10 a4 4 0 0 1 -4 4 h-229.8 z" fill="#8c959f"/>
+<text x="431.8" y="277" font-size="12" fill="#1f2328">48.7</text>
+<path d="M190 284 h433.8 a4 4 0 0 1 4 4 v10 a4 4 0 0 1 -4 4 h-433.8 z" fill="#1a7f37"/>
+<text x="635.8" y="297" font-size="12" fill="#1f2328">91.2</text>
+<rect x="190" y="358" width="12" height="12" rx="2" fill="#8c959f"/>
+<text x="208" y="368" font-size="12" fill="#59636e">moto alone</text>
+<rect x="300" y="358" width="12" height="12" rx="2" fill="#1a7f37"/>
+<text x="318" y="368" font-size="12" fill="#59636e">mockkit-terraform, first look</text>
 </svg>

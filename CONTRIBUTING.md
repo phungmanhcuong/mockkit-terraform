@@ -21,7 +21,10 @@ terraform fmt -check -recursive                       # the Terraform files
 uv run pytest                                         # recordings, commands, examples and documents
 ```
 
-CI runs the same on Python 3.10, 3.13 and 3.14. Tests that need Terraform are skipped where it is missing.
+`tests/test_modules.py` takes most of the time. `MOCKKIT_MODULES="vpn dns"` runs only these modules, and
+`uv run pytest --ignore tests/test_modules.py` all other tests.
+
+CI runs the same on Python 3.10, 3.13 and 3.14, and the modules once. Tests that need Terraform are skipped where it is missing.
 
 ## Rules for changes
 
@@ -36,7 +39,7 @@ CI runs the same on Python 3.10, 3.13 and 3.14. Tests that need Terraform are sk
 an example, a rule or a recording, run:
 
 ```bash
-uv run python tools/measure.py      # only if a rule or a recording changed: about one minute
+uv run python tools/measure.py      # only if a rule or a recording changed: about two minutes
 uv run python tools/gen_docs.py
 ```
 

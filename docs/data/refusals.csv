@@ -1,4 +1,5 @@
 service,operation,code,message
+acm,DeleteCertificate,ResourceInUseException,Certificate arn:aws:acm:us-east-1:111122223333:certificate/690ac898-7048-481d-859f-3707bc1bdfee in account 111122223333 is in use.
 autoscaling,CreateAutoScalingGroup,ValidationError,"You must use a valid fully-formed launch template. The architecture 'arm64' of the specified instance type does not match the architecture 'x86_64' of the specified AMI. Specify an instance type and an AMI that have matching architectures, and try again. You can use 'describe-instance-types' or 'describe-images' to discover the architecture of the instance type or AMI."
 cloudfront,CreateDistributionWithTags,InvalidWebACLId,Web ACL is not accessible by the requester.
 cloudtrail,CreateTrail,InvalidCloudWatchLogsRoleArnException,Access denied. Verify in IAM that the role has adequate trust relationships.
@@ -8,10 +9,22 @@ dynamodb,GetItem,ValidationException,The provided key element does not match the
 dynamodb,PutItem,ConditionalCheckFailedException,The conditional request failed
 dynamodb,PutItem,ValidationException,One or more parameter values were invalid: Missing the key key in the item
 dynamodb,UpdateContinuousBackups,ContinuousBackupsUnavailableException,Backups are being enabled for the table: tftest-00000000-fi1-done. Please retry later
+ec2,AcceptTransitGatewayPeeringAttachment,IncorrectState,tgw-attach-0a80d2f554ffd5fb2 is in invalid state
+ec2,AcceptTransitGatewayPeeringAttachment,InvalidParameterValue,Cannot accept tgw-attach-0850c59183df33b97 as the source of the peering request.
+ec2,CreateIpamPool,UnsupportedOperation,The operation is not supported by your IPAM Tier. You cannot create a pool in a private scope.
 ec2,CreateLaunchTemplate,InvalidUserData.Malformed,Invalid BASE64 encoding of user data.
+ec2,CreateNetworkInterfacePermission,OperationNotPermitted,The account 444455556666 is not permitted to receive cross account permissions.
 ec2,CreateSubnet,InvalidSubnet.Conflict,The CIDR '10.0.32.0/20' conflicts with another subnet
+ec2,CreateTrafficMirrorTarget,NetworkInterfaceNotSupported,eni-031d2c70d5e062df4 must be attached to a supported instance
+ec2,CreateVpc,VpcLimitExceeded,The maximum number of VPCs has been reached.
+ec2,CreateVpcEndpoint,InvalidParameter,The VPC endpoint service com.amazonaws.vpce.us-east-1.vpce-svc-0ff616ae4ea021085 does not support the availability zone of the subnet: subnet-01eeb5bdef5f2d0fb.
+ec2,CreateVpcEndpoint,Unavailable,The service is unavailable. Please try again shortly.
 ec2,DeleteSecurityGroup,DependencyViolation,resource sg-0bfec369ea83bf012 has a dependent object
+ec2,DeleteSubnet,DependencyViolation,The subnet 'subnet-026ac34a7a1aca037' has dependencies and cannot be deleted.
+ec2,DetachInternetGateway,Gateway.NotAttached,resource igw-0d3857c351f401fc3 is not attached to network vpc-00aa675b0c409ff58
 ec2,GetInstanceUefiData,InvalidInstanceID.Malformed,The instance ID 'ami-02b71b5edb3df9408' is malformed
+ec2,ModifyTransitGateway,InvalidParameterCombination,disable DefaultRouteTablePropagation conflicts with PropagationDefaultRouteTableId tgw-rtb-069a9476225df043e
+ec2,ModifyVpcPeeringConnectionOptions,InvalidVpcPeeringConnectionState.DnsHostnamesDisabled,Public Hostnames are disabled for: vpc-096a07ece5410a379
 ecs,CreateService,InvalidParameterException,The container app did not have a container port 8080 defined.
 iam,CreateRole,MalformedPolicyDocument,"Invalid principal in policy: ""AWS"":""arn:aws:iam::111122223333:role/tftest-00000000-ac1-tool"""
 kms,CreateKey,MalformedPolicyDocumentException,Policy contains a statement with one or more invalid principals.
@@ -23,6 +36,10 @@ kms,UpdateAlias,ValidationException,Aliases must refer to keys. Not aliases
 lambda,CreateFunction,InvalidParameterValueException,The role defined for the function cannot be assumed by Lambda.
 lambda,UpdateAlias,InvalidParameterValueException,Invalid function version 2. Function version 2 is already included in routing configuration.
 lambda,UpdateAlias,ValidationException,"1 validation error detected: Value '{$LATEST=0.1}' at 'routingConfig.additionalVersionWeights' failed to satisfy constraint: Map keys must satisfy constraint: [Member must have length less than or equal to 1024, Member must have length greater than or equal to 1, Member must satisfy regular expression pattern: [0-9]+]"
+network-firewall,DeleteRuleGroup,InvalidOperationException,Unable to delete the object because it is still in use
+route53,ChangeResourceRecordSets,InvalidChangeBatch,"[RRSet with DNS name many.tftest-00000000-y3.example.net., type A, SetIdentifier a cannot be created because a multivalue answer rrset exists with the same name, type, and value.]"
+route53,ChangeResourceRecordSets,PriorRequestNotComplete,The request was rejected because Route 53 was still processing a prior request.
+route53,CreateHealthCheck,InvalidInput,IPv4 address 192.0.2.1 is forbidden
 s3,CreateBucket,BucketAlreadyOwnedByYou,Your previous request to create the named bucket succeeded and you already own it.
 s3,DeleteBucket,BucketNotEmpty,The bucket you tried to delete is not empty. You must delete all versions in the bucket.
 s3,GetObject,KMS.DisabledException,arn:aws:kms:us-east-1:111122223333:key/e5cb08fe-1024-47c4-b443-2f33e0bc6c91 is disabled.
@@ -33,3 +50,8 @@ s3,PutObject,KMS.DisabledException,arn:aws:kms:us-east-1:111122223333:key/e5cb08
 s3,PutPublicAccessBlock,PermanentRedirect,The bucket you are attempting to access must be addressed using the specified endpoint. Please send all future requests to this endpoint.
 sns,Publish,InvalidParameter,Invalid parameter: The topic should either have ContentBasedDeduplication enabled or MessageDeduplicationId provided explicitly
 sqs,CreateQueue,InvalidParameterValue,"Value {""deadLetterTargetArn"":""arn:aws:sqs:us-east-1:111122223333:tftest-00000000-op2-ledger-failed"",""maxReceiveCount"":3} for parameter RedrivePolicy is invalid. Reason: Dead-letter queue must be same type of queue as the source.."
+vpc-lattice,CreateRule,ValidationException,Provided status code is not supported.
+wafv2,AssociateWebACL,WAFUnavailableEntityException,AWS WAF couldn’t retrieve the resource that you requested. Retry your request.
+wafv2,CreateRuleGroup,WAFUnavailableEntityException,AWS WAF couldn’t retrieve the resource that you requested. Retry your request.
+wafv2,CreateWebACL,WAFUnavailableEntityException,AWS WAF couldn’t retrieve the resource that you requested. Retry your request.
+wafv2,DeleteWebACL,WAFOptimisticLockException,AWS WAF couldn’t save your changes because someone changed the resource after you started to edit it. Reapply your changes.

@@ -1,6 +1,8 @@
 recordings,flows,moto_alone,first_look,now
-seen,16,68.2,,99.8
+seen,16,68.3,,99.8
 refused,7,74.5,,100.0
-held-back-a,31,77.2,98.8,99.6
+network,25,54.6,,99.8
+held-back-a,31,77.3,98.8,99.6
 held-back-b,40,56.7,98.5,99.6
-held-back-c,65,63.0,98.2,99.7
+held-back-c,65,63.1,98.2,99.7
+held-back-d,12,48.7,91.2,99.5

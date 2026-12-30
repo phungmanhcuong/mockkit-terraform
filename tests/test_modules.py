@@ -34,11 +34,14 @@ wanted = [m for m in MODULES if (m.name in only if only else m.name not in SLOW 
 def results(tmp_path_factory):
     """All side by side: most of the time is waiting of the AWS provider."""
     folder = tmp_path_factory.mktemp("modules")
-    places = {}
+    places, env = {}, {**os.environ, "TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE": "1"}
+    if "TF_PLUGIN_CACHE_DIR" not in env:  # the AWS provider is large: one download for all
+        (folder / "plugins").mkdir()
+        env["TF_PLUGIN_CACHE_DIR"] = str(folder / "plugins")
     for m in wanted:  # one after the other: two downloads into one cache disturb each other
         places[m.name] = shutil.copytree(m, folder / m.name, ignore=shutil.ignore_patterns(".terraform*", "*.zip"))
         init = [mock.terraform_program(), "init", "-input=false"]
-        done = subprocess.run(init, cwd=places[m.name], capture_output=True, text=True)
+        done = subprocess.run(init, cwd=places[m.name], capture_output=True, text=True, env=env)
         assert done.returncode == 0, done.stderr
 
     def run(name):

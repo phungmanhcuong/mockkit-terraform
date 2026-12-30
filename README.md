@@ -28,7 +28,7 @@ It is [moto](https://github.com/getmoto/moto) with rules where real AWS answers 
 | | |
 |---|---|
 | 🏗️ **Your module as it is** | One provider block in the test file; nothing changes in the module ([getting started](docs/getting-started.md)) |
-| 🎯 **Checked against real AWS** | 159 recorded flows with 20,903 requests; at least 99.6% of the compared values are the same ([evidence](docs/evidence.md)) |
+| 🎯 **Checked against real AWS** | 196 recorded flows with 27,448 requests; at least 99.5% of the compared values are the same ([evidence](docs/evidence.md)) |
 | 🚫 **Refuses what AWS refuses** | Unknown roles, keys that S3 may not use, a wrong container port, and [more](docs/services.md#what-real-aws-refused) |
 | 📬 **Resources that work** | Send a message, store a file, start a workflow, end a server, and look at what happened |
 | 🌐 **Networks and APIs** | More than 300 Terraform resources: Network Firewall, transit gateways, VPN, Direct Connect, Route 53, WAF, API Gateway, Cognito, GuardDuty ([which, and how sure](docs/networks.md)) |
@@ -139,7 +139,7 @@ Since then their differences became rules too. D are network modules whose rules
 All numbers and the method: <a href="docs/evidence.md">evidence</a>.</em></p>
 
 > [!IMPORTANT]
-> This counts for the [operations in the recordings](docs/services.md): 260 of 22 services. Everything else works as moto does.
+> This counts for the [operations in the recordings](docs/services.md): 713 of 35 services. The rest comes [from AWS's documentation or from moto](docs/limits.md#services).
 
 ## What it refuses, and moto accepts
 

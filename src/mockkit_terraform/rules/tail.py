@@ -811,3 +811,18 @@ def block_comes_later(call):
     link = call.answer.get("Ipv6CidrBlockAssociation") or {}
     if not link.get("Ipv6CidrBlock"):
         link.pop("Ipv6CidrBlock", None)
+
+
+@before("ec2", "DetachVpnGateway")
+def detached_twice(call):
+    """While it is being detached, AWS says yes again."""
+    p, left = call.params, shelf(call, "vgw left")
+    key = (p["VpnGatewayId"], p["VpcId"])
+    if key in left and since(left[key]) < 60:
+        raise Ready({})
+    left[key] = now()
+
+
+@after("ec2", "AttachVpnGateway")
+def attached_again(call):
+    shelf(call, "vgw left").pop((call.params["VpnGatewayId"], call.params["VpcId"]), None)

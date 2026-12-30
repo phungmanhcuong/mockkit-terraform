@@ -7,7 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 First version, taken from [terraform-testing-lab](https://github.com/phungmanhcuong/terraform-testing-lab).
 
 - **Added**
-  - The mock: moto 5.2.7 with rules for 22 services, compared with 159 recorded flows of real AWS.
+  - The mock: moto 5.2.7 with rules for 35 services that were compared with 196 recorded flows of real AWS.
   - Networks, APIs and sign-in: Network Firewall, VPC and its gateways and endpoints, transit gateways, VPN, Verified Access, Direct Connect,
     Network Manager and Cloud WAN, load balancers for TCP and firewalls, PrivateLink, IPAM, Route 53 with Resolver, DNS firewall and
     Profiles, Cloud Map, WAF, Shield, Firewall Manager, VPC Lattice, Global Accelerator, Recovery Controller, network monitors, API

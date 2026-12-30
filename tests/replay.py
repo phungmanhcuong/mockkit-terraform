@@ -6,8 +6,10 @@ How values are compared, see same() and README.md. Nothing is left out silently:
 
 import base64
 import datetime
+import errno
 import json
 import re
+import time
 from collections import Counter, defaultdict
 from urllib.parse import unquote
 
@@ -178,6 +180,18 @@ def tidy(value):
         except ValueError:
             pass
     return value
+
+
+def ask(*args, **more):
+    """Thousands of short connections can use up all ports of the computer for some seconds."""
+    for _ in range(60):
+        try:
+            return POOL.request(*args, **more)
+        except urllib3.exceptions.NewConnectionError as e:
+            if not isinstance(e.__cause__, OSError) or e.__cause__.errno != errno.EADDRNOTAVAIL:
+                raise
+            time.sleep(1)
+    raise OSError(errno.EADDRNOTAVAIL, "no free port for a minute")
 
 
 class Replay:
@@ -396,7 +410,7 @@ class Replay:
         headers["Authorization"] = (
             f"AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20261230/{r['region']}/{r['service']}/aws4_request, SignedHeaders=host, Signature=0"
         )
-        a = POOL.request(r["method"], self.address + self.put(r["path"]), body=body, headers=headers, redirect=False)
+        a = ask(r["method"], self.address + self.put(r["path"]), body=body, headers=headers, redirect=False)
         return a.status, dict(a.headers), a.data
 
     def one(self, r):

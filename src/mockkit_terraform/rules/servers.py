@@ -621,7 +621,7 @@ def cards_of_ended_balancers(call):
     First they are attached, then they are detached, then they are there alone, then they are gone."""
     for since, card in ENDED:
         age, c = (now() - since).total_seconds(), {k: v for k, v in card.items()}
-        if age >= 10:
+        if age >= (8 if "Association" in card else 10):  # public ones, internal ones: as in the recordings
             continue
         if age >= 5:
             c.pop("Attachment")

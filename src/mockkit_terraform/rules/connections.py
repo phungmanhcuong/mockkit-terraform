@@ -275,7 +275,9 @@ def modify_vpc_link(call):
     subnets = [s for s in x["data"]["SubnetIds"] if s not in (p.get("RemoveSubnetIds") or [])]
     x["data"]["SubnetIds"] = subnets + [s for s in p.get("AddSubnetIds") or [] if s not in subnets]
     x["data"]["Options"].update({k: v for k, v in (p.get("Options") or {}).items() if v is not None})
-    return {"TransitGatewayVpcAttachment": {**LINK.view(x), "State": "modifying"}}
+    out = {**LINK.view(x), "State": "modifying"}
+    out.pop("Tags", None)
+    return {"TransitGatewayVpcAttachment": out}
 
 
 @instead("ec2", "DeleteTransitGatewayVpcAttachment")
@@ -407,7 +409,10 @@ def accept_gate_peering(call):
         raise Refuse("IncorrectState", f"{x['id']} is in invalid state")
     for y in (x, x.get("other") or {}):
         y.update(accepted=True, born=now())
-    return {"TransitGatewayPeeringAttachment": gate_peering(x)}
+    out = gate_peering(x)
+    for k in ("Tags", "Status"):
+        del out[k]
+    return {"TransitGatewayPeeringAttachment": {"Options": {"DynamicRouting": "disable"}, **out}}
 
 
 @instead("ec2", "RejectTransitGatewayPeeringAttachment", "DeleteTransitGatewayPeeringAttachment")

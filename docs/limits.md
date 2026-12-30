@@ -6,7 +6,7 @@ A green test here is strong evidence, no proof. Run your most important flows on
 | Question | Answer here |
 |---|---|
 | May my pipeline create this? | [Only if you give its policy](#rights) |
-| Is every service like AWS? | [22 services, the recorded operations](#services) |
+| Is every service like AWS? | [35 services, the recorded operations](#services) |
 | Does my code run? | [No](#nothing-really-runs) |
 | How long does it take on AWS? | [Only roughly](#time) |
 

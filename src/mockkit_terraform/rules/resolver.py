@@ -1085,7 +1085,7 @@ def in_letters(number, n):
 def made_of(n, call, *words):
     """The ID of a thing comes from its name: who deletes it and makes it again gets the same one."""
     text = "/".join([ACCOUNT, call.region, *words])
-    return in_letters(int.from_bytes(hashlib.sha256(text.encode()).digest()), n)
+    return in_letters(int.from_bytes(hashlib.sha256(text.encode()).digest(), "big"), n)
 
 
 def step(call, type_, targets, change_id=None):

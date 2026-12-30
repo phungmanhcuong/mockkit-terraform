@@ -1,11 +1,11 @@
 # Evidence
 
-How do we know that the mock answers like real AWS? 159 test flows ran on real AWS on 30 December 2026. Their requests are in
+How do we know that the mock answers like real AWS? 196 test flows ran on real AWS on 30 December 2026. Their requests are in
 this repository, and the tests send them to the mock and compare the answers value by value.
 
 ```mermaid
 flowchart LR
-    A["real AWS<br/>30 December 2026"] -->|"159 flows"| R[("tests/recordings")]
+    A["real AWS<br/>30 December 2026"] -->|"196 flows"| R[("tests/recordings")]
     R -->|"the same requests"| M["the mock"]
     R -->|"answers of AWS"| C{"every value<br/>the same?"}
     M -->|"its answers"| C
@@ -16,18 +16,20 @@ flowchart LR
 <!-- generated: scores -->
 | Recordings | Flows | moto alone | First look | Now |
 |---|---|---|---|---|
-| Good modules | 16 | 68.2% | - | 99.8% |
+| Good modules | 16 | 68.3% | - | 99.8% |
 | Mistakes that AWS refused | 7 | 74.5% | - | 100.0% |
-| Held back A | 31 | 77.2% | **98.8%** | 99.6% |
+| Network services | 25 | 54.6% | - | 99.8% |
+| Held back A | 31 | 77.3% | **98.8%** | 99.6% |
 | Held back B | 40 | 56.7% | **98.5%** | 99.6% |
-| Held back C | 65 | 63.0% | **98.2%** | 99.7% |
+| Held back C | 65 | 63.1% | **98.2%** | 99.7% |
+| Held back D | 12 | 48.7% | **91.2%** | 99.5% |
 <!-- end -->
 
 *First look* is the fair number for a flow that the mock has not seen: the rules were committed before anybody looked at the
 recording, and it was scored once. After that, its differences became rules too.
 
-The verdict of the tests, passed or failed, was the same on both sides for all 152 good versions and mistakes that ran on
-both. With moto alone it was 147.
+The verdict of the tests, passed or failed, was the same on both sides for all 152 good versions and mistakes of the first 16 modules
+that ran on both. With moto alone it was 147.
 
 > [!NOTE]
 > Held back A, B and C are variations of 16 modules: new, but not strangers. Held back D shows what happens to strangers: network modules
@@ -41,7 +43,7 @@ both. With moto alone it was 147.
 | Compared | Result |
 |---|---|
 | 59 decisions, asked from AWS's policy simulator on 30 December 2026: wildcards, denies, conditions, tags, boundaries | 59 the same |
-| All 159 recordings, sent by a pipeline that may do everything | Nothing refused; the exact resource was found for more than 99% of the permissions |
+| All 196 recordings, sent by a pipeline that may do everything | Nothing refused; the exact resource was found for more than 98% of the permissions |
 | Mistakes from a [GitLab pipeline on real AWS](https://github.com/phungmanhcuong/terraform-testing-lab/tree/main/gitlab-ci) on 27 December 2026: a role that may not be passed, code that creates a role | Both refused at the same step, for the same action |
 
 Which permission an operation needs comes from AWS's own list. That a pipeline **without** one of them fails on AWS in the same
@@ -52,6 +54,7 @@ place was seen only for the mistakes of that pipeline.
 | Command | What it does |
 |---|---|
 | `uv run pytest tests/test_like_real_aws.py` | All recordings, about one minute, no AWS login |
+| `uv run pytest tests/test_modules.py` | Modules for more than 300 resources, with real Terraform: 5 to 15 minutes, no AWS login |
 | `uv run pytest tests/test_rights.py` | The rights of the pipeline, about one minute, no AWS login |
 | `uv run python tests/score.py plain seen` | moto alone on one set |
 | `uv run python tests/score.py like-aws held-back-c` | The same with the rules |
@@ -81,13 +84,13 @@ deleted them after. How to record again is described [there](https://github.com/
 | Lists | In any order, because AWS has none |
 | Messages in a queue | One by one; none missing, none too many |
 
-Of 20,903 requests, 12,045 are compared. The others:
+Of 27,448 requests, 15,371 are compared. The others:
 
 | Requests | Why not |
 |---|---|
-| 5,633 | The same question again, with the same answer |
-| 3,056 | An answer of a moment, such as "creating", when "ready" came later |
-| 169 | AWS was busy |
+| 6,591 | The same question again, with the same answer |
+| 5,303 | An answer of a moment, such as "creating", when "ready" came later |
+| 183 | AWS was busy, or the account had no room for one more network |
 
 ## Tests of the tests
 

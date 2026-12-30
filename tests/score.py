@@ -12,14 +12,13 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.request
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from replay import GOOD, Replay
+from replay import GOOD, Replay, ask
 
 SERVER = {
     "plain": [str(Path(sys.executable).parent / "moto_server")],
@@ -47,16 +46,14 @@ def start(kind, more=None):
         env=env,
     )
     p.log = log
-    for _ in range(300):
+    for _ in range(900):  # all ports of the computer may be in use for some seconds
         try:
             socket.create_connection(("127.0.0.1", port), 1).close()
             break
         except OSError:
             time.sleep(0.1)
     address = f"http://127.0.0.1:{port}"
-    urllib.request.urlopen(
-        address + "/moto-api/config", b'{"stepfunctions": {"execute_state_machine": true}}'
-    ).close()  # the same start for both
+    ask("POST", address + "/moto-api/config", body=b'{"stepfunctions": {"execute_state_machine": true}}')
     return p, address
 
 

@@ -224,6 +224,16 @@ def test_deny_and_boundary_say_so():
         pipeline(aws, "s3").create_bucket(Bucket="files")
 
 
+def test_iam_is_in_no_region():
+    """A rule for one region stops IAM too, because AWS counts its requests to us-east-1."""
+    only = {"Condition": {"StringNotEquals": {"aws:RequestedRegion": "eu-west-1"}}}
+    with mock.AwsMock("eu-west-1", runner_policy=policy(ALL, {**ALL, "Effect": "Deny", **only})) as aws:
+        there = {"region_name": "eu-west-1", "aws_access_key_id": "fake", "aws_secret_access_key": "fake"}
+        ireland = lambda service: boto3.client(service, endpoint_url=aws.url, **there)
+        ireland("sqs").create_queue(QueueName="q")
+        assert "explicit deny" in refused(ireland("iam").create_role, RoleName="r", AssumeRolePolicyDocument="{}")[1]
+
+
 def test_an_administrator_and_probes_are_not_checked():
     with mock.AwsMock(runner_policy=policy(allow("s3:*"))) as aws:
         aws.client("sqs").create_queue(QueueName="q")

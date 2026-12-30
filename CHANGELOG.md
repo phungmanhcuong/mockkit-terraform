@@ -14,6 +14,9 @@ First version, taken from [terraform-testing-lab](https://github.com/phungmanhcu
   - The pytest fixture `aws_mock`.
   - Documents after the model of mockkit: guides, a reference, a page of all compared operations and refusals, and tests that
     keep them true.
+- **Fixed**
+  - `--runner-policy`: a rule for one region (`aws:RequestedRegion`) also counts for IAM and CloudFront, whose requests always
+    belong to `us-east-1`.
 - **Changed**
   - The README said that an ARM server with an Intel image is refused. That is so for Auto Scaling groups only
     ([limits](docs/limits.md#services)).

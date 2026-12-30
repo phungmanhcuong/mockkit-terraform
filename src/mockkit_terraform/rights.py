@@ -21,6 +21,7 @@ from .people import ME, decide, fits, listed, role
 ADMIN = "admin"  # the access key of whoever prepares things that the pipeline does not make
 WORKFLOW = "ak"  # moto's own key for the steps of a workflow: they run with the role of the workflow
 OPEN = {("sts", "GetCallerIdentity"), ("sts", "GetSessionToken")}  # AWS allows these to everybody
+ONE_PLACE = {"cloudfront", "iam"}  # services without regions: for AWS their requests go to us-east-1
 SETTINGS = "MOCKKIT_TERRAFORM_RUNNER"
 YES, MAYBE, NO = 2, 1, 0
 
@@ -360,7 +361,7 @@ def needs(call: Any) -> list[tuple[str, str | None, dict[str, Any]]] | None:
     account = ME.split(":")[4]
     wanted = tags(call.params)
     context: dict[str, Any] = {
-        "aws:requestedregion": call.region,
+        "aws:requestedregion": "us-east-1" if call.service in ONE_PLACE else call.region,
         "aws:securetransport": "true",
         "aws:principalaccount": account,
         "aws:resourceaccount": account,

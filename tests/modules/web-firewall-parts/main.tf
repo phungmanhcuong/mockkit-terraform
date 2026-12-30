@@ -448,7 +448,8 @@ resource "aws_wafv2_web_acl_association" "graph" {
 # --- logs, and a key for programs
 
 resource "aws_s3_bucket" "logs" {
-  bucket = "aws-waf-logs-${var.name}-parts"
+  bucket        = "aws-waf-logs-${var.name}-parts"
+  force_destroy = true # AWS writes a folder into it at once
 }
 
 resource "aws_wafv2_web_acl_logging_configuration" "main" {

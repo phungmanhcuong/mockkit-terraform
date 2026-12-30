@@ -159,6 +159,11 @@ def describe_gates(call):
 def modify_gate(call):
     x = GATE.get(call, call.params["TransitGatewayId"], alive=True)
     asked, options = call.params.get("Options") or {}, x["data"]["Options"]
+    for word in ("Association", "Propagation"):
+        table, switch = asked.get(word + "DefaultRouteTableId"), "DefaultRouteTable" + word
+        if table and (asked.get(switch) or options[switch]) == "disable":
+            text = f"disable {switch} conflicts with {word}DefaultRouteTableId {table}"
+            raise Refuse("InvalidParameterCombination", text)
     if call.params.get("Description") is not None:
         x["data"]["Description"] = call.params["Description"]
     blocks = set(options.get("TransitGatewayCidrBlocks") or []) | set(
@@ -299,31 +304,42 @@ def describe_links(call):
             "ResourceOwnerId": ACCOUNT,
             "ResourceType": x["kind"],
             "ResourceId": x["resource"],
+            "NatGatewaySupport": "disabled",
         }
-        return {**out, "Association": {"TransitGatewayRouteTableId": table, "State": "associated"}} if table else out
+        if table:
+            fresh = since(links(call)[0][table, x["id"]]["born"]) < LINK.wait
+            state = "associating" if fresh else "associated"
+            out["Association"] = {"TransitGatewayRouteTableId": table, "State": state}
+        return out
 
     return LINK.answer(call, "TransitGatewayAttachments", call.params.get("TransitGatewayAttachmentIds"), view)
 
 
-# from the documentation: peering of two gateways, and Connect
+# peering of two gateways, and Connect
 @instead("ec2", "CreateTransitGatewayPeeringAttachment")
 def create_gate_peering(call):
+    """In one region each side has an attachment of its own. Between two regions both sides see the same one (that part is
+    from the documentation)."""
     p = call.params
-    x = attach(
-        call,
-        p["TransitGatewayId"],
-        "peering",
-        p["PeerTransitGatewayId"],
+    sides = dict(
         RequesterTgwInfo={"TransitGatewayId": p["TransitGatewayId"], "OwnerId": ACCOUNT, "Region": call.region},
         AccepterTgwInfo={
             "TransitGatewayId": p["PeerTransitGatewayId"],
             "OwnerId": p["PeerAccountId"],
             "Region": p["PeerRegion"],
         },
-        Options={"DynamicRouting": (p.get("Options") or {}).get("DynamicRouting", "disable")},
+        Options=p.get("Options") or None,
     )
-    x["accepted"] = False
-    return {"TransitGatewayPeeringAttachment": {**gate_peering(x), "State": "initiatingRequest"}}
+    x = attach(call, p["TransitGatewayId"], "peering", p["PeerTransitGatewayId"], **sides)
+    x["accepted"], other = False, {}
+    if p["PeerRegion"] == call.region and p["PeerTransitGatewayId"] in GATE.shelf(call):
+        y = attach(call, p["PeerTransitGatewayId"], "peering", p["TransitGatewayId"], **sides)
+        y.update(accepted=False, tags=[], other=x)
+        x["other"], x["source"] = y, True
+        other = {"AccepterTransitGatewayAttachmentId": y["id"]}
+    out = {**gate_peering(x), "State": "initiatingRequest", **other}
+    out.pop("Status")
+    return {"TransitGatewayPeeringAttachment": out}
 
 
 def gate_peering(x):
@@ -331,6 +347,9 @@ def gate_peering(x):
     out.pop("TransitGatewayId")
     if out["State"] in ("pending", "available") and not x["accepted"]:
         out["State"] = "initiatingRequest" if out["State"] == "pending" else "pendingAcceptance"
+    code = "pending-acceptance" if out["State"] == "pendingAcceptance" else out["State"]
+    text = f"Pending Acceptance by {out['AccepterTgwInfo']['OwnerId']}" if "-" in code else code.capitalize()
+    out["Status"] = {"Code": code, "Message": text}
     return out
 
 
@@ -349,8 +368,21 @@ def describe_gate_peerings(call):
                     found[x["id"]] = gate_peering(x)
     if ids and not set(ids) <= set(found):
         raise Refuse(LINK.missing[0], LINK.missing[1].format(next(i for i in ids if i not in found)))
-    out = [d for i, d in found.items() if (not ids or i in ids) and matches(d, call.params.get("Filters"))]
+    filters = call.params.get("Filters") or []
+    gates = [set(f["Values"]) for f in filters if f["Name"] == "transit-gateway-id"]  # whose attachment it is
+    rest = [f for f in filters if f["Name"] != "transit-gateway-id"]
+    out = [d for i, d in found.items() if (not ids or i in ids) and matches(d, rest)]
+    out = [d for d in out if all(whose(call, d["TransitGatewayAttachmentId"]) & g for g in gates)]
     return {"TransitGatewayPeeringAttachments": out}
+
+
+def whose(call, id_):
+    from ..things import everywhere
+
+    d = everywhere(id_)["data"]
+    if d["RequesterTgwInfo"]["Region"] != d["AccepterTgwInfo"]["Region"]:  # one attachment for both
+        return {d[k]["TransitGatewayId"] for k in ("RequesterTgwInfo", "AccepterTgwInfo")}
+    return {d["TransitGatewayId"]}
 
 
 def find_peering(call):
@@ -365,15 +397,22 @@ def find_peering(call):
 @instead("ec2", "AcceptTransitGatewayPeeringAttachment")
 def accept_gate_peering(call):
     x = find_peering(call)
-    x["accepted"], x["born"] = True, now()
+    if x.get("source"):  # the other side has an ID of its own, and only that one can be accepted
+        raise Refuse("InvalidParameterValue", f"Cannot accept {x['id']} as the source of the peering request.")
+    for y in (x, x.get("other") or {}):
+        y.update(accepted=True, born=now())
     return {"TransitGatewayPeeringAttachment": gate_peering(x)}
 
 
 @instead("ec2", "RejectTransitGatewayPeeringAttachment", "DeleteTransitGatewayPeeringAttachment")
 def delete_gate_peering(call):
     x = find_peering(call)
-    x["gone"] = now()
-    return {"TransitGatewayPeeringAttachment": gate_peering(x)}
+    for y in (x, x.get("other") or {}):
+        y["gone"] = now()
+    out = gate_peering(x)
+    for k in ("Tags", "Status"):
+        del out[k]
+    return {"TransitGatewayPeeringAttachment": {"Options": {"DynamicRouting": "disable"}, **out}}
 
 
 @instead("ec2", "CreateTransitGatewayConnect")
@@ -400,13 +439,14 @@ def describe_connects(call):
 
 @instead("ec2", "DeleteTransitGatewayConnect")
 def delete_connect(call):
-    return {"TransitGatewayConnect": LINK.view(unlink(call))}
+    return {"TransitGatewayConnect": LINK.view(unlink(call), tags=False)}
 
 
 PEER = Kind(
     "tgw-connect-peer",
     "TransitGatewayConnectPeerId",
     ("InvalidTransitGatewayConnectPeerID.NotFound", "Transit Gateway Connect Peer {} was deleted or does not exist."),
+    seen=3600,
 )
 
 
@@ -453,7 +493,9 @@ def describe_connect_peers(call):
 
 @instead("ec2", "DeleteTransitGatewayConnectPeer")
 def delete_connect_peer(call):
-    return {"TransitGatewayConnectPeer": PEER.view(PEER.drop(call, call.params["TransitGatewayConnectPeerId"]))}
+    return {
+        "TransitGatewayConnectPeer": PEER.view(PEER.drop(call, call.params["TransitGatewayConnectPeerId"]), tags=False)
+    }
 
 
 # --- route tables -----------------------------------------------------------------------------------------------------
@@ -729,7 +771,7 @@ def describe_domains(call):
 @instead("ec2", "DeleteTransitGatewayMulticastDomain")
 def delete_domain(call):
     x = DOMAIN.drop(call, call.params["TransitGatewayMulticastDomainId"])
-    return {"TransitGatewayMulticastDomain": DOMAIN.view(x)}
+    return {"TransitGatewayMulticastDomain": DOMAIN.view(x, tags=False)}
 
 
 def seats(call):
@@ -761,6 +803,9 @@ def leave_domain(call):
         "Associations": {
             "TransitGatewayMulticastDomainId": p["TransitGatewayMulticastDomainId"],
             "TransitGatewayAttachmentId": p["TransitGatewayAttachmentId"],
+            "ResourceId": LINK.get(call, p["TransitGatewayAttachmentId"])["resource"],
+            "ResourceType": "vpc",
+            "ResourceOwnerId": ACCOUNT,
             "Subnets": [{"SubnetId": s, "State": "disassociating"} for s in p["SubnetIds"]],
         }
     }
@@ -805,8 +850,10 @@ def search_groups(call):
     groups, found = shelf(call, "tgw groups " + call.params["TransitGatewayMulticastDomainId"]), []
     for key, address, card in groups:
         own = call.state().enis.get(card)
+        way = [x for x in LINK.shelf(call).values() if own and x["resource"] == own.subnet.vpc_id and not x["gone"]]
         found.append(
             {
+                "TransitGatewayAttachmentId": way[0]["id"] if way else None,
                 "GroupIpAddress": address,
                 "NetworkInterfaceId": card,
                 "SubnetId": own.subnet.id if own else None,
@@ -838,7 +885,11 @@ def describe_policy_tables(call):
 
 @instead("ec2", "DeleteTransitGatewayPolicyTable")
 def delete_policy_table(call):
-    return {"TransitGatewayPolicyTable": POLICY.view(POLICY.drop(call, call.params["TransitGatewayPolicyTableId"]))}
+    return {
+        "TransitGatewayPolicyTable": POLICY.view(
+            POLICY.drop(call, call.params["TransitGatewayPolicyTableId"]), tags=False
+        )
+    }
 
 
 @instead("ec2", "AssociateTransitGatewayPolicyTable", "DisassociateTransitGatewayPolicyTable")

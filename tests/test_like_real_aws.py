@@ -165,6 +165,9 @@ def test_what_is_left_out_is_little():
 def test_nothing_private_is_in_the_recordings():
     for _group, path in ALL:
         text = gzip.open(path, "rt").read()
+        text = text.replace(
+            "248400274283:aws-managed-waf-rule-notifications", ""
+        )  # public, in the documentation of AWS WAF
         accounts = set(re.findall(r"arn:aws:[a-z0-9-]*:[a-z0-9-]*:(\d{12}):", text)) - {"111122223333", "444455556666"}
         assert not accounts, f"{path.name}: another account number"
         assert not re.search(

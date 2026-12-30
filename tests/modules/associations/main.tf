@@ -145,12 +145,6 @@ resource "aws_network_interface_sg_attachment" "app" {
   network_interface_id = aws_instance.app.primary_network_interface_id
 }
 
-resource "aws_network_interface_permission" "partner" {
-  network_interface_id = aws_network_interface.second.id
-  aws_account_id       = "444455556666"
-  permission           = "INSTANCE-ATTACH"
-}
-
 resource "aws_eip" "this" {
   count  = 3
   domain = "vpc"

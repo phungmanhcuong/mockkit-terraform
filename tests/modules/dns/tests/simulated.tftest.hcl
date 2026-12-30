@@ -13,7 +13,7 @@ variables {
 
 run "created" {
   assert {
-    condition     = contains(output.names, "\\052.wild.shop.example.net.")
+    condition     = contains(output.names, "\\052.wild.${var.name}.example.net.")
     error_message = "the record for all names is not there"
   }
 

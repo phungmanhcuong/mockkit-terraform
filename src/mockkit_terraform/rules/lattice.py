@@ -11,8 +11,9 @@ import secrets
 import zlib
 from urllib.parse import parse_qsl
 
-from ..layer import ACCOUNT, Refuse, backend, instead, now
-from ..shelves import arn, deepcopy, page, pick, shelf, short_id, since, tidy
+from ..layer import ACCOUNT, Refuse, after, backend, instead, now
+from ..shelves import SHELVES, arn, deepcopy, page, pick, shelf, short_id, since, tidy
+from .webfirewall import open_bucket
 
 SERVICE = "vpc-lattice"
 # kind: (its word in the path and in "...Identifier", start of its ID, its word in the ARN, its word in messages)
@@ -30,9 +31,21 @@ KINDS = {
     "logs": ("accessLogSubscription", "als", "accesslogsubscription", "AccessLogSubscription"),
     "domain": ("domainVerification", "dv", "domainverification", "DomainVerification"),
 }
+FAST = {"gateway", "resource"}  # ACTIVE at once
 SLOW = {"service", "group", "in-service", "in-vpc", "in-resource", "gateway", "resource"}  # those with a status
 TAKES = 1  # seconds. On AWS up to a minute, a target group more
-ZONES = {"us-east-1": "Z0681547Z82L3THDFSCZ", "us-west-2": "Z09127221KTH2CFUOHIZH"}
+ZONES = {
+    ("us-east-1", "services"): "Z0681547Z82L3THDFSCZ",
+    ("us-west-2", "services"): "Z09127221KTH2CFUOHIZH",
+    ("us-east-1", "resources"): "Z08285483B41F6ASEM5U1",
+}
+
+
+OTHER_WORDS = {
+    "resource": "Resource Configuration not found: {id}",
+    "gateway": "Resource not found: {id}",
+    "in-resource": "Service Network Resource Association not found: {id}",
+}
 
 
 def short(identifier):
@@ -41,7 +54,7 @@ def short(identifier):
 
 
 def things(call, kind):
-    return tidy(shelf(call, kind), "_deleted", 0.1 if kind == "service" else TAKES)
+    return tidy(shelf(call, kind), "_deleted", {"service": 0.1, "resource": 0}.get(kind, TAKES))
 
 
 def find(call, kind, identifier=None):
@@ -49,7 +62,8 @@ def find(call, kind, identifier=None):
     identifier = identifier or call.params.get(word + "Identifier")
     x = things(call, kind).get(short(identifier))
     if x is None:
-        raise Refuse("ResourceNotFoundException", f"{said} {short(identifier)} cannot be found.")
+        text = OTHER_WORDS.get(kind, "{said} {id} cannot be found.")
+        raise Refuse("ResourceNotFoundException", text.format(said=said, id=short(identifier)))
     return x
 
 
@@ -79,7 +93,7 @@ def new(call, kind, fields, under=""):
         "lastUpdatedAt": now(),
         "_kind": kind,
         "_under": under,
-        "_doing": "CREATE_IN_PROGRESS",
+        "_doing": "ACTIVE" if kind in FAST else "CREATE_IN_PROGRESS",
         "_since": now(),
     }
     shelf(call, kind)[id_] = x
@@ -175,9 +189,10 @@ def certificate(call):
         invalid(f"Certificate {a} cannot be found.")  # words not checked
 
 
-def zone(region):
-    """The zone of the names of a region. Known for two regions, made up for the others."""
-    return ZONES.get(region) or f"Z{zlib.crc32(region.encode()):010d}{region.upper().replace('-', '')}"[:21]
+def zone(region, what="services"):
+    """The zone of the names of a region. Known for some, made up for the others."""
+    made_up = f"Z{zlib.crc32((region + what).encode()):010d}{region.upper().replace('-', '')}"[:21]
+    return ZONES.get((region, what)) or made_up
 
 
 @instead(SERVICE, "CreateService")
@@ -223,11 +238,18 @@ PORTS = {"HTTP": 80, "HTTPS": 443, "TLS_PASSTHROUGH": 443}
 def action(call, a, protocol):
     """The target groups of an action must exist. The weight is 100 if nobody says something else."""
     a = deepcopy(a)
+    if a.get("fixedResponse") and a["fixedResponse"]["statusCode"] not in (404, 500):
+        invalid("Provided status code is not supported.")
     for t in (a.get("forward") or {}).get("targetGroups", []):
         group = find(call, "group", t["targetGroupIdentifier"])
         if (group["config"].get("protocol") == "TCP") != (protocol == "TLS_PASSTHROUGH"):  # from the documentation
             # words not checked
             invalid(f"TargetGroup {group['id']} cannot be used with a listener of protocol {protocol}.")
+        version = group["config"].get("protocolVersion")
+        if version in ("HTTP2", "GRPC") and protocol == "HTTP":
+            invalid(
+                f"Target group {group['id']} with protocol version {version} can only be used in an HTTPS listener."
+            )
         t.setdefault("weight", 100)
     return a
 
@@ -288,6 +310,8 @@ def list_listeners(call):
 def match(m):
     m = deepcopy(m)
     http = m.get("httpMatch") or {}
+    if "httpMatch" in m:
+        http.setdefault("headerMatches", [])
     for x in [*([http["pathMatch"]] if http.get("pathMatch") else []), *(http.get("headerMatches") or [])]:
         x.setdefault("caseSensitive", False)
     return m
@@ -322,7 +346,10 @@ def rule(call, identifier=None):
 
 @instead(SERVICE, "GetRule")
 def get_rule(call):
-    return show(rule(call))
+    """isDefault is only said in a list, and after a change."""
+    out = show(rule(call))
+    del out["isDefault"]
+    return out
 
 
 def change_rule(call, r, wish):
@@ -375,7 +402,7 @@ def check(type_, config, wish):
     return {
         # from the documentation: only on by itself for HTTP1, and not for load balancers
         "enabled": type_ != "ALB" and config.get("protocolVersion", "HTTP1") == "HTTP1",
-        "protocol": "HTTP",
+        "protocol": config["protocol"],
         "protocolVersion": "HTTP1",
         "path": "/",
         "healthCheckIntervalSeconds": 30,
@@ -411,12 +438,10 @@ def create_group(call):
             backend("ec2", call.region).get_vpc(config["vpcIdentifier"]).id  # noqa: B018
         except Exception:
             invalid(f"VPC {config['vpcIdentifier']} cannot be found.")  # words not checked
-        config = {"port": PORTS.get(config["protocol"]), **config}
+        config = {"port": PORTS.get(config["protocol"]), "ipAddressType": "IPV4", **config}
         if config["protocol"] != "TCP":
             config.setdefault("protocolVersion", "HTTP1")
-        if type_ in ("IP", "INSTANCE", "ALB"):
-            config.setdefault("ipAddressType", "IPV4")
-        config["healthCheck"] = check(type_, config, config.get("healthCheck") or {})
+            config["healthCheck"] = check(type_, config, config.get("healthCheck") or {})
     return new(call, "group", {"type": type_, "config": config, "_targets": {}})
 
 
@@ -441,8 +466,8 @@ def delete_group(call):
 @instead(SERVICE, "UpdateTargetGroup")
 def update_group(call):
     x = find(call, "group")
-    if x["type"] == "LAMBDA":
-        invalid("Health checks are not supported for target groups of type LAMBDA.")  # words not checked
+    if "healthCheck" not in x["config"]:  # LAMBDA and TCP
+        invalid(f"Health checks are not supported for TargetGroup {x['id']}.")  # words not checked
     old, wish = x["config"]["healthCheck"], call.params["healthCheck"]
     back = {k for k, v in wish.items() if v == 0 and v is not False}  # 0 means the value of AWS again
     x["config"]["healthCheck"] = check(x["type"], x["config"], {**{k: old[k] for k in old if k not in back}, **wish})
@@ -463,7 +488,7 @@ def list_groups(call):
 
 
 def targets(x):
-    return tidy(x["_targets"], "drained", TAKES)
+    return tidy(x["_targets"], "drained", 0 if x["type"] == "LAMBDA" else TAKES)
 
 
 def key(x, t):
@@ -500,6 +525,15 @@ def register(call):
     return {"successful": [point(k) for k in (key(x, t) for t in call.params["targets"])], "unsuccessful": []}
 
 
+def answers(call, x, id_):
+    """Is there somebody at this address of the VPC? A server of the group itself always is."""
+    if x["type"] != "IP":
+        return True
+    cards = backend("ec2", call.region).enis.values()
+    vpc = x["config"]["vpcIdentifier"]
+    return any(c.private_ip_address == id_ and c.subnet.vpc_id == vpc for c in cards)
+
+
 def point(k):
     return {"id": k[0], "port": k[1]} if k[1] else {"id": k[0]}
 
@@ -527,13 +561,19 @@ def list_targets(call):
         if asked and k not in asked:
             continue
         if t.get("drained"):
-            state = {"status": "DRAINING"}
+            state = {"status": "DRAINING", "reasonCode": "TargetDeregistering"}
+        elif x["type"] == "LAMBDA":
+            state = {"status": "UNAVAILABLE", "reasonCode": "HealthCheckNotSupported"}
         elif not used:
             state = {"status": "UNUSED", "reasonCode": "TargetGroupNotInUse"}
         elif not checked:
             state = {"status": "UNAVAILABLE", "reasonCode": "HealthCheckNotConfigured"}
+        elif since(t["since"]) < TAKES:
+            state = {"status": "INITIAL", "reasonCode": "InitialHealthChecking"}
+        elif answers(call, x, k[0]):
+            state = {"status": "HEALTHY"}  # from the documentation
         else:
-            state = {"status": "INITIAL" if since(t["since"]) < TAKES else "HEALTHY"}
+            state = {"status": "UNHEALTHY", "reasonCode": "ConnectionTimeout"}
         out.append({**point(k), **state})
     return listed(call, out)
 
@@ -702,8 +742,7 @@ def state(x):
 @instead(SERVICE, "PutAuthPolicy")
 def put_auth(call):
     x, all_ = guarded(call), shelf(call, "auth")
-    old = all_.get(x["id"]) or {"createdAt": now()}
-    all_[x["id"]] = {"policy": policy(call), "createdAt": old["createdAt"], "lastUpdatedAt": now()}
+    all_[x["id"]] = {"policy": policy(call), "createdAt": x["createdAt"], "lastUpdatedAt": now()}
     return {**all_[x["id"]], "state": state(x)}
 
 
@@ -786,7 +825,10 @@ def create_logs(call):
         if other["destinationArn"].split(":")[2] == place.split(":")[2]:
             # words not checked
             conflict(f"{x['id']} already has an access log subscription with a destination of this type.")
-    return new(call, "logs", {"resourceId": x["id"], "resourceArn": x["arn"], "destinationArn": place, **type_})
+    if place.startswith("arn:aws:s3:::"):
+        open_bucket(call, place.split(":")[-1].split("/")[0])
+    out = new(call, "logs", {"resourceId": x["id"], "resourceArn": x["arn"], "destinationArn": place, **type_})
+    return {**out, "destinationArn": p["destinationArn"]}  # here without the :* of a log group
 
 
 @instead(SERVICE, "GetAccessLogSubscription")
@@ -880,10 +922,15 @@ def create_resource(call):
     p, type_ = call.params, call.params["type"]
     fields = {
         "type": type_,
-        "allowAssociationToShareableServiceNetwork": bool(p.get("allowAssociationToShareableServiceNetwork")),
-        "amazonManaged": False,
         **pick(p, "customDomainName", "groupDomain", "portRanges", "protocol"),
     }
+    if type_ != "CHILD":
+        share = p.get("allowAssociationToShareableServiceNetwork")
+        fields["allowAssociationToShareableServiceNetwork"] = True if share is None else share
+    if type_ == "GROUP":
+        fields.setdefault("portRanges", ["1-65535"])
+    else:
+        fields["amazonManaged"] = False
     if type_ == "CHILD":
         parent = find(call, "resource", p.get("resourceConfigurationGroupIdentifier") or "none")
         if parent["type"] != "GROUP":
@@ -902,7 +949,9 @@ def create_resource(call):
     if p.get("domainVerificationIdentifier"):
         d = find(call, "domain")
         fields.update(domainVerificationId=d["id"], domainVerificationArn=d["arn"])
-    return new(call, "resource", fields)
+    out = new(call, "resource", fields)
+    del out["createdAt"]
+    return out
 
 
 @instead(SERVICE, "GetResourceConfiguration")
@@ -917,7 +966,7 @@ def update_resource(call):
     x = find(call, "resource")
     if call.params.get("resourceConfigurationDefinition"):
         x["resourceConfigurationDefinition"] = definition(call, call.params["resourceConfigurationDefinition"])
-    return update(x, call, "allowAssociationToShareableServiceNetwork", "portRanges", busy=True)
+    return update(x, call, "allowAssociationToShareableServiceNetwork", "portRanges")
 
 
 @instead(SERVICE, "DeleteResourceConfiguration")
@@ -959,9 +1008,9 @@ def join_resource(call):
     out = new(call, "in-resource", fields)
     x = shelf(call, "in-resource")[out["id"]]
     name = f"{x['id']}.{r['id']}.4232ccc.vpc-lattice-rsc.{call.region}.on.aws"
-    x["dnsEntry"] = {"domainName": name, "hostedZoneId": zone(call.region)}
+    x["dnsEntry"] = {"domainName": name, "hostedZoneId": zone(call.region, "resources")}
     if fields["privateDnsEnabled"] and r.get("customDomainName"):
-        x["privateDnsEntry"] = {"domainName": r["customDomainName"], "hostedZoneId": zone(call.region)}
+        x["privateDnsEntry"] = {"domainName": r["customDomainName"], "hostedZoneId": zone(call.region, "resources")}
     return show(x)
 
 
@@ -1046,14 +1095,13 @@ def start_domain(call):
     name = call.params["domainName"]
     if alive(call, "domain", domainName=name):
         conflict(f"DomainVerification for {name} already exists.")  # words not checked
-    proof = {"name": f"_{secrets.token_hex(16)}.{name}", "value": secrets.token_hex(32)}
+    proof = {"name": f"_{secrets.token_hex(10)}", "value": f"vpc-lattice:{secrets.token_hex(10)}"}
     return new(call, "domain", {"domainName": name, "status": "PENDING", "txtMethodConfig": proof})
 
 
 @instead(SERVICE, "GetDomainVerification")
 def get_domain(call):
-    x = find(call, "domain")
-    return {**show(x), "tags": x["tags"]}
+    return show(find(call, "domain"))
 
 
 @instead(SERVICE, "DeleteDomainVerification")
@@ -1066,7 +1114,7 @@ def delete_domain(call):
 
 @instead(SERVICE, "ListDomainVerifications")
 def list_domains(call):
-    return listed(call, [{**show(x), "tags": x["tags"]} for x in alive(call, "domain")])
+    return listed(call, [show(x) for x in alive(call, "domain")])
 
 
 # --- tags -------------------------------------------------------------------------------------------------------------
@@ -1077,11 +1125,17 @@ def list_tags(call):
     return {"tags": by_arn(call, call.params["resourceArn"])["tags"]}
 
 
-# from the documentation
+def quiet(call):
+    """AWS answers 204 here, though its API model says 200."""
+    write = call.written
+    call.written = lambda result: write(result, 204)
+    return {}
+
+
 @instead(SERVICE, "TagResource")
 def tag(call):
     by_arn(call, call.params["resourceArn"])["tags"].update(call.params["tags"])
-    return {}
+    return quiet(call)
 
 
 # from the documentation
@@ -1091,4 +1145,36 @@ def untag(call):
     for name, value in parse_qsl(call.path.partition("?")[2], keep_blank_values=True):
         if name == "tagKeys":
             tags.pop(value, None)
-    return {}
+    return quiet(call)
+
+
+# --- what EC2 shows of it ---------------------------------------------------------------------------------------------
+
+WAYS = (
+    {"DestinationCidrBlock": "169.254.171.0/24"},
+    {"DestinationCidrBlock": "129.224.0.0/17"},
+    {"DestinationIpv6CidrBlock": "fd00:ec2:80::/64"},
+)
+
+
+def here(call, kind):
+    return [x for x in SHELVES[SERVICE, call.region, kind].values() if not x.get("_deleted")]
+
+
+@after("ec2", "DescribeRouteTables")
+def ways(call):
+    """Every route table of a VPC that belongs to a service network has ways to it."""
+    inside = {x["vpcId"] for x in here(call, "in-vpc") if since(x["_since"]) > TAKES}
+    for table in call.answer.get("RouteTables") or []:
+        if table.get("VpcId") in inside:
+            more = [{**w, "GatewayId": "VpcLattice", "Origin": "CreateRoute", "State": "active"} for w in WAYS]
+            table["Routes"] = [*table.get("Routes", []), *more]
+
+
+@after("ec2", "DescribeSubnets")
+def taken(call):
+    """A resource gateway takes a block of addresses in each of its subnets."""
+    for subnet in call.answer.get("Subnets") or []:
+        for x in here(call, "gateway"):
+            if subnet["SubnetId"] in x["subnetIds"]:
+                subnet["AvailableIpAddressCount"] -= x.get("ipv4AddressesPerEni", 0)

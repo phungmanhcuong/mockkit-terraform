@@ -334,7 +334,7 @@ def line(call, x):
             "LastStatusChange": changed,
             "OutsideIpAddress": t["OutsideIpAddress"],
             "Status": "DOWN",
-            "StatusMessage": "",
+            "StatusMessage": "IPSEC IS DOWN" if out.get("TransitGatewayId") else "",
         }
         for t in x["data"]["Options"]["TunnelOptions"]
     ]

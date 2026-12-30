@@ -5,6 +5,7 @@ looks there. Compared with recordings of real AWS, except where a line says "fro
 """
 
 import base64
+import hashlib
 import ipaddress
 import json
 import re
@@ -133,6 +134,13 @@ def delete(call, kind):
     return {}
 
 
+def by_name(call, name, items):
+    """The marker of a page is the last name on it. Only a page with nothing on it has none."""
+    after, most = call.params.get("NextMarker") or "", int(call.params.get("Limit") or 100)
+    items = sorted((x for x in items if x["Name"] > after), key=lambda x: x["Name"])[:most]
+    return {name: items, **({"NextMarker": items[-1]["Name"]} if items else {})}
+
+
 def listed(call, name, items, **more):
     items, rest = page(call, items, "Limit", "NextMarker", "NextMarker")
     return {name: items, **more, **rest}
@@ -230,11 +238,11 @@ def networks(call, version):
     out = []
     for a in call.params["Addresses"]:
         try:
-            net = ipaddress.ip_network(a, strict=False)
-            assert "/" in a and f"IPV{net.version}" == version and net.prefixlen
+            address = ipaddress.ip_interface(a)
+            assert "/" in a and f"IPV{address.version}" == version and address.network.prefixlen
         except (ValueError, AssertionError):
             invalid("The parameter contains formatting that is not valid.", "IP_ADDRESS", a)
-        out.append(a)
+        out.append(address.exploded)  # an address of version 6 is written out in full
     return out
 
 
@@ -375,8 +383,7 @@ def acl_rules(call):
     if n > MOST:
         refuse("WAFLimitsExceededException")
     fields = {**pick(call.params, "DefaultAction", "VisibilityConfig"), **said(call.params, *ACL_OPTIONS)}
-    if scope(call) == "REGIONAL":
-        fields.setdefault("OnSourceDDoSProtectionConfig", {"ALBLowReputationMode": "ACTIVE_UNDER_DDOS"})
+    fields.setdefault("OnSourceDDoSProtectionConfig", {"ALBLowReputationMode": "ACTIVE_UNDER_DDOS"})
     return {"Rules": rules, "Capacity": n, **fields}
 
 
@@ -387,17 +394,21 @@ def seen_by_moto(call, x):
     return get_backend(SERVICE)[ACCOUNT][call.region].wacls
 
 
-def acl(x):
+def acl(call, x):
     out = {**shown(x), "ManagedByFirewallManager": False, "RetrofittedByFirewallManager": False}
     names = {s.get("Name") for r in x["Rules"] for k, s in statements(r["Statement"]) if k.startswith("Managed")}
-    more = {"ApplicationIntegrationURL": sdk(x["ARN"].split("/")[-1])} if names & CLEVER else {}
+    more = {"ApplicationIntegrationURL": sdk(call, "sdk") + mixed(x["ARN"]) + "/"} if names & CLEVER else {}
     return {"WebACL": out, "LockToken": x["LockToken"], **more}
 
 
-def sdk(id_):
-    """Where a program for the browser would be. Nothing answers there."""
-    n = id_.replace("-", "")
-    return f"https://{n[:12]}.us-east-1.sdk.awswaf.com/{n[:12]}/{n[12:24]}/"
+def mixed(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+
+def sdk(call, word):
+    """Where a program for the browser would be, the same start for the whole account. Nothing answers there."""
+    n = mixed(ACCOUNT + call.region)
+    return f"https://{n}.{call.region}.{word}.awswaf.com/{n}/"
 
 
 @instead(SERVICE, "CreateWebACL")
@@ -411,7 +422,7 @@ def create_acl(call):
 
 @instead(SERVICE, "GetWebACL")
 def get_acl(call):
-    return acl(find(call, "WebACL"))
+    return acl(call, find(call, "WebACL"))
 
 
 @instead(SERVICE, "UpdateWebACL")
@@ -436,7 +447,7 @@ def delete_acl(call):
 def list_things(call):
     kind, name = next((k, v[1]) for k, v in KINDS.items() if v[1] == call.operation[4:])
     s = scope(call)
-    return listed(call, name, [summary(x) for x in shelf(call, kind).values() if x["_scope"] == s])
+    return by_name(call, name, [summary(x) for x in shelf(call, kind).values() if x["_scope"] == s])
 
 
 # --- what a web ACL protects ------------------------------------------------------------------------------------------
@@ -457,11 +468,11 @@ def kind_of(call, arn):
             return "APPLICATION_LOAD_BALANCER" if lb and "/app/" in arn else None
         if service == "apigateway":
             return "API_GATEWAY" if stage(call, arn) is not None else None
-        # from the documentation
         if service == "cognito-idp":
             return "COGNITO_USER_POOL" if name in backend("cognito-idp", call.region).user_pools else None
         if service == "appsync":
-            return "APPSYNC" if backend("appsync", call.region).get_graphql_api(name) else None
+            return "APPSYNC" if name in backend("appsync", call.region).graphql_apis else None
+        # from the documentation
         return {"apprunner": "APP_RUNNER_SERVICE", "ec2": "VERIFIED_ACCESS_INSTANCE", "amplify": "AMPLIFY"}.get(service)
     except Exception:
         return None
@@ -521,7 +532,7 @@ def acl_of(call):
     if kind_of(call, r) is None:
         refuse("WAFNonexistentItemException")
     arn = shelf(call, "protected").get(r)
-    return {"WebACL": acl(shelf(call, "WebACL")[arn])["WebACL"]} if arn else {}
+    return {"WebACL": acl(call, shelf(call, "WebACL")[arn])["WebACL"]} if arn else {}
 
 
 # from the documentation
@@ -554,6 +565,39 @@ def destination(call, arn):
     }[kind]()
     if name not in there:
         refuse("WAFNonexistentItemException")  # words not checked
+    if kind == "s3":
+        open_bucket(call, name)
+
+
+def open_bucket(call, name):
+    """AWS itself lets its log service write into the bucket. VPC Lattice does the same, see lattice.py.
+    It makes a folder at once: without force_destroy the bucket cannot be deleted any more, even if no log ever arrives."""
+    bucket = backend("s3").buckets[name]
+    if f"AWSLogs/{ACCOUNT}/" not in bucket.keys:
+        backend("s3").put_object(name, f"AWSLogs/{ACCOUNT}/", b"")
+    policy = (
+        json.loads(bucket.policy) if bucket.policy else {"Version": "2012-10-17", "Id": "AWSLogDeliveryWrite20150319"}
+    )
+    if any(str(s.get("Sid", "")).startswith("AWSLogDeliveryWrite") for s in policy.get("Statement", [])):
+        return
+    mine, source = {"aws:SourceAccount": ACCOUNT}, {"aws:SourceArn": f"arn:aws:logs:{call.region}:{ACCOUNT}:*"}
+    same = {"Effect": "Allow", "Principal": {"Service": "delivery.logs.amazonaws.com"}}
+    write = {
+        "Sid": "AWSLogDeliveryWrite1",
+        **same,
+        "Action": "s3:PutObject",
+        "Resource": f"arn:aws:s3:::{name}/AWSLogs/{ACCOUNT}/*",
+        "Condition": {"StringEquals": {"s3:x-amz-acl": "bucket-owner-full-control", **mine}, "ArnLike": source},
+    }
+    look = {
+        "Sid": "AWSLogDeliveryAclCheck1",
+        **same,
+        "Action": "s3:GetBucketAcl",
+        "Resource": f"arn:aws:s3:::{name}",
+        "Condition": {"StringEquals": mine, "ArnLike": source},
+    }
+    policy["Statement"] = [*policy.get("Statement", []), write, look]
+    bucket.policy = json.dumps(policy).encode()
 
 
 @instead(SERVICE, "PutLoggingConfiguration")
@@ -622,7 +666,7 @@ def untag(call):
 
 @instead(SERVICE, "CreateAPIKey")
 def create_key(call):
-    s, key = scope(call), base64.b64encode(secrets.token_bytes(120)).decode()
+    s, key = scope(call), base64.b64encode(secrets.token_bytes(511)).decode() + "_0_1"
     x = {"TokenDomains": call.params["TokenDomains"], "APIKey": key, "CreationTimestamp": now(), "Version": 1}
     shelf(call, "key")[s, key] = x
     return {"APIKey": key}
@@ -648,7 +692,7 @@ def delete_key(call):
 def list_keys(call):
     s = scope(call)
     found = [x for k, x in shelf(call, "key").items() if k[0] == s]
-    return listed(call, "APIKeySummaries", found, ApplicationIntegrationURL=sdk(f"{ACCOUNT}{s.lower():a<24}"))
+    return listed(call, "APIKeySummaries", found, ApplicationIntegrationURL=sdk(call, "captcha-sdk"))
 
 
 # --- sharing a rule group with other accounts: from the documentation -------------------------------------------------
@@ -679,7 +723,7 @@ def delete_policy(call):
     return {}
 
 
-# --- rule groups that AWS looks after: from the documentation ---------------------------------------------------------
+# --- rule groups that AWS looks after: from the documentation, only the common one is compared with a recording --------
 
 # name: (capacity, word in its labels, last versions, rules). ~ counts, ? asks for a challenge, ! for a captcha, others block
 MANAGED = {
@@ -687,11 +731,13 @@ MANAGED = {
         700,
         "core-rule-set",
         "1.22 1.23 1.24",
-        """NoUserAgent_HEADER UserAgent_BadBots_HEADER SizeRestrictions_QUERYSTRING SizeRestrictions_Cookie_HEADER
+        """~CrossSiteScripting_URIPATH_RC_COUNT ~CrossSiteScripting_BODY_RC_COUNT
+        ~CrossSiteScripting_QUERYARGUMENTS_RC_COUNT ~CrossSiteScripting_HEADER_RC_COUNT
+        ~CrossSiteScripting_COOKIE_RC_COUNT NoUserAgent_HEADER UserAgent_BadBots_HEADER SizeRestrictions_QUERYSTRING SizeRestrictions_Cookie_HEADER
         SizeRestrictions_BODY SizeRestrictions_URIPATH EC2MetaDataSSRF_BODY EC2MetaDataSSRF_COOKIE EC2MetaDataSSRF_URIPATH
         EC2MetaDataSSRF_QUERYARGUMENTS GenericLFI_QUERYARGUMENTS GenericLFI_URIPATH GenericLFI_BODY
         RestrictedExtensions_URIPATH RestrictedExtensions_QUERYARGUMENTS GenericRFI_QUERYARGUMENTS GenericRFI_BODY
-        GenericRFI_URIPATH CrossSiteScripting_COOKIE CrossSiteScripting_HEADER CrossSiteScripting_QUERYARGUMENTS
+        GenericRFI_URIPATH CrossSiteScripting_COOKIE CrossSiteScripting_QUERYARGUMENTS
         CrossSiteScripting_BODY CrossSiteScripting_URIPATH""",
     ),
     "AWSManagedRulesAdminProtectionRuleSet": (100, "admin-protection", "1.0", "AdminProtection_URIPATH"),
@@ -799,6 +845,21 @@ IN_LABELS = {  # a rule for HEADER has a label with Header
     "QUERYSTRING": "QueryString",
     "QUERYARGUMENTS": "QueryArguments",
     "METHOD": "Method",
+    "AUTHORIZATION": "Authorization",
+    "METHODOVERRIDE": "MethodOverride",
+    "MULTIPARTMETHOD": "MultipartMethod",
+    "PROPFIND": "Propfind",
+    "localhost": "Localhost",
+}
+OTHER_LABELS = {  # rules whose label has another name, or None
+    "UserAgent_BadBots_HEADER": "BadBots_Header",
+    "SQLiExtendedPatterns_URIPATH": "SQLiExtendedPatterns_UriPath",
+    "WindowsShellCommands_URIPATH": "WindowsShellCommands_UriPath",
+    "IIS2Bleed_URIPATH": "IIS2Bleed_UriPath",
+    "WordPressExploitableCommands_QUERYSTRING": "WordPressExploitableCommands_QUERYSTRING",
+    "WordPressExploitablePaths_URIPATH": "WordPressExploitablePaths_URIPATH",
+    "AllRequests": None,
+    "TokenRejected": None,
 }
 
 
@@ -838,15 +899,13 @@ def describe_managed(call):
     for r in x["rules"]:
         name = r.lstrip("~?!")
         rules.append({"Name": name, "Action": {ACTIONS.get(r[0], "Block"): {}}})
-        names.append(start + "_".join(IN_LABELS.get(w, w) for w in name.split("_")))
-    version = p.get("VersionName") or (f"Version_{x['versions'][-1]}" if x["versions"] else None)
+        names.append(OTHER_LABELS.get(name, "_".join(IN_LABELS.get(w, w) for w in name.split("_"))))
     return {
-        **({"VersionName": version} if version else {}),
+        **pick(p, "VersionName"),
+        "SnsTopicArn": "arn:aws:sns:us-east-1:248400274283:aws-managed-waf-rule-notifications",
         "Capacity": x["capacity"],
         "Rules": rules,
-        "LabelNamespace": start,
-        "AvailableLabels": [{"Name": n} for n in names],
-        "ConsumedLabels": [],
+        "AvailableLabels": [{"Name": start + n} for n in names if n],
     }
 
 

@@ -1,6 +1,7 @@
 """Networks of EC2: zones, IPv6, network ACLs, DHCP options, prefix lists, NAT gateways, endpoints and flow logs."""
 
 import ipaddress
+import json
 import random
 import secrets
 import string
@@ -354,6 +355,31 @@ def nat(call):
 EASY = '{\n  "Statement": [\n    {\n      "Action": "*",\n      "Effect": "Allow",\n      "Principal": "*",\n      "Resource": "*"\n    }\n  ]\n}'
 
 
+@after("ec2", "ModifyVpcEndpoint")
+def policy_again(call):
+    """Back to the policy that allows everything."""
+    if str(call.params.get("ResetPolicy", "")).lower() == "true":
+        id_ = call.params["VpcEndpointId"]
+        call.state().vpc_end_points[id_].policy_document = json.dumps(vpcs.VPCEndPoint.DEFAULT_POLICY)
+        shelf(call, "endpoint").get(id_, {})["own"] = False
+
+
+@after("ec2", "ModifyVpcEndpoint")
+def cards_of_endpoint(call):
+    """One card in each subnet, also when a subnet comes later. Then the endpoint is not ready for a moment."""
+    p, ec2 = call.params, call.state()
+    e = ec2.vpc_end_points[p["VpcEndpointId"]]
+    if (e.vpc_endpoint_type or "").lower() != "interface" or not (p.get("AddSubnetIds") or p.get("RemoveSubnetIds")):
+        return
+    have = {ec2.enis[i].subnet.id: i for i in e.network_interface_ids if i in ec2.enis}
+    for s in [s for s in have if s not in e.subnet_ids]:
+        ec2.enis.pop(have.pop(s))
+    for s in [s for s in e.subnet_ids if s not in have]:
+        have[s] = ec2.create_network_interface(ec2.get_subnet(s), None).id
+    e.network_interface_ids = [have[s] for s in e.subnet_ids]
+    shelf(call, "endpoint").get(e.id, {})["born"] = now()
+
+
 @after("ec2", "CreateVpcEndpoint", "DescribeVpcEndpoints", "ModifyVpcEndpoint")
 def endpoints(call):
     seen = shelf(call, "endpoint")
@@ -383,16 +409,33 @@ def endpoints(call):
         for k in ("RouteTableIds", "SubnetIds", "NetworkInterfaceIds", "DnsEntries", "Groups", "Tags"):
             e[k] = e.get(k) or []
         e["PrivateDnsEnabled"] = bool(e.get("PrivateDnsEnabled"))
+        if inside and made and not call.params.get("SecurityGroupIds"):
+            group = call.state().get_default_security_group(e["VpcId"])
+            call.state().vpc_end_points[id_].security_group_ids = [group.id]
+            e["Groups"] = deepcopy(call.state().vpc_end_points[id_].groups)
         if inside:
             e["DnsEntries"] = [] if gone else names(call, e, x["word"], ready)
             if made:
                 e.pop("PolicyDocument", None)
             elif not x["own"]:
                 e["PolicyDocument"] = EASY
+            if gone and since(gone) > 1:  # the cards go first
+                e.update(SubnetIds=[], NetworkInterfaceIds=[])
         if inside or not made:
             e["ServiceRegion"] = call.region
     if made and not inside:  # AWS repeats it for gateways only
         same_token(call)
+
+
+def link_names(call, own, word):
+    """The names of an endpoint for a service of somebody else."""
+    e = {
+        "ServiceName": own.service_name,
+        "SubnetIds": own.subnet_ids,
+        "VpcEndpointId": own.id,
+        "PrivateDnsEnabled": False,
+    }
+    return names(call, e, word, True)
 
 
 def names(call, e, word, ready):
@@ -405,6 +448,8 @@ def names(call, e, word, ready):
     else:
         end = f"{'.'.join(reversed(service.split('.')))}.{call.region}.vpce.amazonaws.com"
         usual = f"{'.'.join(reversed(service.split('.')))}.{call.region}.amazonaws.com"
+    if not e["SubnetIds"]:
+        return []
     zones_ = [call.state().get_subnet(s).availability_zone for s in e["SubnetIds"]]
     first = f"{e['VpcEndpointId']}-{word}"
     out = [{"DnsName": f"{first}.{end}", "HostedZoneId": "Z7HUB22UULQXV"}]
@@ -491,7 +536,12 @@ def cards(call):
         if id_ in owner:
             e = owner[id_]
             c.update(Description=f"VPC Endpoint Interface {e.id}", InterfaceType="vpc_endpoint", Groups=e.groups)
-            attached(call, c)
+            from .tcp import accepted
+
+            if accepted(call, e) == "available":
+                attached(call, c)
+            else:  # the seller has not said yes
+                c.update(InterfaceType="interface", RequesterManaged=True, Status="available")
         elif id_ in nats:
             c.update(Description=f"Interface for NAT Gateway {nats[id_].id}", InterfaceType="nat_gateway", Groups=[])
             c["SourceDestCheck"] = False

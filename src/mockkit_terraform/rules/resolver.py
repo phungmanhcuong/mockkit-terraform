@@ -5,11 +5,13 @@ Of the refusals only those of things that do not exist (RSLVR, ResolverRuleAssoc
 all others come from the documentation or moto and are not checked. "words not checked" marks those that were written here.
 """
 
+import hashlib
 import ipaddress
+import itertools
 import json
 import secrets
 import string
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from ..layer import ACCOUNT, LOCKS, Refuse, backend, instead, now
 from ..shelves import SHELVES, arn, by_key, deepcopy, page, pick, shelf, short_id, since, tagged, tidy, uid, untagged
@@ -17,7 +19,7 @@ from .names import change, find_zone, full, new_zone, remove_zone
 
 R53R, MAP = "route53resolver", "servicediscovery"
 BUILD, REMOVE = 2, 2  # seconds. On AWS an endpoint needs about 2 minutes
-QUICK = 0.2
+QUICK = 0.1
 
 
 def stamp():
@@ -1069,22 +1071,54 @@ def get_policy(call):  # from the documentation
 LETTERS = string.ascii_lowercase + string.digits
 
 
-def letters(n):
-    return "".join(secrets.choice(LETTERS) for _ in range(n))
+NUMBERS = itertools.count(secrets.randbelow(36**7) + 36**7)
 
 
-def step(call, type_, targets, names=False):
-    """Most changes are orders. The answer is their number, and one asks later how it went. names: Route 53 has work too."""
-    x = {"Id": f"{letters(32)}-{letters(8)}", "OwnerAccount": ACCOUNT, "Type": type_, "Targets": targets}
-    x.update(CreateDate=now(), begun=now(), change=change()["Id"].split("/")[-1] if names else None)
-    shelf(call, "operation")[x["Id"]] = x
-    return {"OperationId": x["Id"]}
+def in_letters(number, n):
+    out = ""
+    for _ in range(n):
+        number, rest = divmod(number, len(LETTERS))
+        out += LETTERS[rest]
+    return out[::-1]
+
+
+def made_of(n, call, *words):
+    """The ID of a thing comes from its name: who deletes it and makes it again gets the same one."""
+    text = "/".join([ACCOUNT, call.region, *words])
+    return in_letters(int.from_bytes(hashlib.sha256(text.encode()).digest()), n)
+
+
+def step(call, type_, targets, change_id=None):
+    """Most changes are orders. The answer is their number, and one asks later how it went."""
+    id_ = f"{made_of(32, call, *targets.values())}-{in_letters(next(NUMBERS), 8)}"
+    x = {"Id": id_, "OwnerAccount": ACCOUNT, "Type": type_, "Targets": targets}
+    x.update(CreateDate=now(), begun=now(), change=change_id)
+    shelf(call, "operation")[id_] = x
+    return {"OperationId": id_}
+
+
+def dns_change(call, space, together=False):
+    """The number of the change in Route 53. together: changes of instances in the same moment are one change."""
+    zone = zone_of(space)
+    if zone is None:
+        return None
+    if together and since(zone.get("batch", (datetime.min.replace(tzinfo=timezone.utc),))[0]) < 0.3:
+        return zone["batch"][1]
+    id_ = change()["Id"].split("/")[-1]
+    if together:
+        zone["batch"] = now(), id_
+    return id_
+
+
+def zone_of(space):
+    id_ = space["Properties"]["DnsProperties"].get("HostedZoneId")
+    return find_zone(id_) if id_ else None
 
 
 def shown_step(x):
     out = {**pick(x, "Id", "OwnerAccount", "Type", "CreateDate"), "Status": "PENDING", "UpdateDate": x["CreateDate"]}
     out["Targets"] = dict(x["Targets"])
-    lasts = BUILD if "NAMESPACE" in x["Targets"] else QUICK
+    lasts = BUILD if x["Type"] in ("CREATE_NAMESPACE", "DELETE_NAMESPACE") else QUICK
     if since(x["begun"]) > lasts:
         out.update(Status="SUCCESS", UpdateDate=x["CreateDate"] + timedelta(seconds=lasts))
         if x["change"]:
@@ -1137,19 +1171,16 @@ def find_space(call, id_):
     return x
 
 
-def count(name, found):
-    return {name: len(found)} if found else {}
-
-
 def services_of(call, space):
     return [x for x in shelf(call, "service").values() if x["NamespaceId"] == space["Id"]]
 
 
-def shown_space(call, x):
-    return {**{k: v for k, v in x.items() if k != "tags"}, **count("ServiceCount", services_of(call, x))}
+def shown_space(x):
+    """AWS has a field ServiceCount in its documentation, but gives none."""
+    return {k: v for k, v in x.items() if k != "tags"}
 
 
-def soa(call, source):
+def soa(source):
     return ((source.get("Properties") or {}).get("DnsProperties") or {}).get("SOA")
 
 
@@ -1159,14 +1190,15 @@ def create_space(call):
     kind = {"H": "HTTP", "Pr": "DNS_PRIVATE", "Pu": "DNS_PUBLIC"}[
         "H" if "Http" in call.operation else call.operation[6:8]
     ]
-    if any(x["Name"] == name and x["Type"] == kind == "HTTP" for x in shelf(call, "space").values()):
+    id_ = "ns-" + made_of(16, call, kind, name, p.get("Vpc") or "")
+    if id_ in shelf(call, "space"):
         raise Refuse("NamespaceAlreadyExists", f"Namespace with name {name} already exists.")  # words not checked
     x = {
-        "Id": "ns-" + letters(16),
+        "Id": id_,
         "Name": name,
         "Type": kind,
         **pick(p, "Description", "CreatorRequestId"),
-        "Properties": {"HttpProperties": {"HttpName": name}},
+        "Properties": {"DnsProperties": {"SOA": {}}, "HttpProperties": {"HttpName": name}},
         "ResourceOwner": ACCOUNT,
         "CreateDate": now(),
         "tags": deepcopy(p.get("Tags") or []),
@@ -1183,8 +1215,8 @@ def create_space(call):
                         f"The VPC that you're trying to create the namespace in has already the hosted zone {z['id']}"
                     )
                     raise Refuse("NamespaceAlreadyExists", text + " with the same name.")  # words not checked
-            ttl = (soa(call, p) or {"TTL": 15})["TTL"]
-            zone = new_zone(name, uid(), vpc, p.get("Description"), None, x["Arn"], ttl)
+            ttl = (soa(p) or {"TTL": 15 if vpc else 60})["TTL"]
+            zone = new_zone(name, uid(), vpc, p.get("Description"), None, x["Arn"])
             set_soa(zone, ttl)
         x["Properties"]["DnsProperties"] = {"HostedZoneId": zone["id"], "SOA": {"TTL": ttl}}
     shelf(call, "space")[x["Id"]] = x
@@ -1199,7 +1231,7 @@ def set_soa(zone, ttl):
 
 @instead(MAP, "GetNamespace")
 def get_space(call):
-    return {"Namespace": shown_space(call, find_space(call, call.params["Id"]))}
+    return {"Namespace": shown_space(find_space(call, call.params["Id"]))}
 
 
 @instead(MAP, "ListNamespaces")
@@ -1210,7 +1242,7 @@ def list_spaces(call):
         "HTTP_NAME": lambda x: x["Properties"]["HttpProperties"]["HttpName"],
         "RESOURCE_OWNER": lambda x: "SELF",
     }
-    found = map_filter(call, [shown_space(call, x) for x in shelf(call, "space").values()], fields)
+    found = map_filter(call, [shown_space(x) for x in shelf(call, "space").values()], fields)
     items, more = page(call, [{k: v for k, v in x.items() if k != "CreatorRequestId"} for x in found], "MaxResults")
     return {"Namespaces": items, **more}
 
@@ -1220,10 +1252,10 @@ def update_space(call):
     x, new = find_space(call, call.params["Id"]), call.params["Namespace"]
     if "Description" in new:
         x["Description"] = new["Description"]
-    if soa(call, new):
-        x["Properties"]["DnsProperties"]["SOA"] = soa(call, new)
-        set_soa(find_zone(x["Properties"]["DnsProperties"]["HostedZoneId"]), soa(call, new)["TTL"])
-    return step(call, "UPDATE_NAMESPACE", {"NAMESPACE": x["Id"]}, x["Type"] != "HTTP")
+    if soa(new):
+        x["Properties"]["DnsProperties"]["SOA"] = soa(new)
+        set_soa(find_zone(x["Properties"]["DnsProperties"]["HostedZoneId"]), soa(new)["TTL"])
+    return step(call, "UPDATE_NAMESPACE", {"NAMESPACE": x["Id"]}, dns_change(call, x))
 
 
 @instead(MAP, "DeleteNamespace")
@@ -1232,10 +1264,11 @@ def delete_space(call):
     if services_of(call, x):
         raise Refuse("ResourceInUse", "Namespace has associated services. Delete them first.")  # words not checked
     del shelf(call, "space")[x["Id"]]
-    if "DnsProperties" in x["Properties"]:
+    change_id = dns_change(call, x)
+    if change_id:
         with LOCKS["route53"]:
-            remove_zone(find_zone(x["Properties"]["DnsProperties"]["HostedZoneId"]))
-    return step(call, "DELETE_NAMESPACE", {"NAMESPACE": x["Id"]}, x["Type"] != "HTTP")
+            remove_zone(zone_of(x))
+    return step(call, "DELETE_NAMESPACE", {"NAMESPACE": x["Id"]}, change_id)
 
 
 # --- services ---------------------------------------------------------------------------------------------------------
@@ -1253,7 +1286,8 @@ HIDDEN = ("tags", "instances", "attributes", "revision")
 
 
 def shown_service(x):
-    return {**{k: v for k, v in x.items() if k not in HIDDEN}, **count("InstanceCount", x["instances"])}
+    """AWS has a field InstanceCount in its documentation, but gives none."""
+    return {k: v for k, v in x.items() if k not in HIDDEN}
 
 
 @instead(MAP, "CreateService")
@@ -1268,7 +1302,7 @@ def create_service(call):
     if p.get("HealthCheckConfig") and space["Type"] != "DNS_PUBLIC":
         raise Refuse("InvalidInput", "HealthCheckConfig is only for a public DNS namespace.")  # words not checked
     x = {
-        "Id": "srv-" + letters(16),
+        "Id": "srv-" + made_of(16, call, space["Id"], p["Name"]),
         "Name": p["Name"],
         "NamespaceId": space["Id"],
         **pick(p, "Description", "CreatorRequestId", "HealthCheckConfig"),
@@ -1280,6 +1314,7 @@ def create_service(call):
         "instances": {},
         "attributes": {},
         "revision": 1,
+        "DnsConfig": {},
     }
     if dns:
         x["DnsConfig"] = {"RoutingPolicy": "MULTIVALUE", **dns, "NamespaceId": space["Id"]}
@@ -1301,22 +1336,31 @@ def get_service(call):
 def list_services(call):
     fields = {"NAMESPACE_ID": lambda x: x["NamespaceId"], "RESOURCE_OWNER": lambda x: "SELF"}
     found = [shown_service(x) for x in map_filter(call, list(shelf(call, "service").values()), fields)]
-    items, more = page(call, [{k: v for k, v in x.items() if k != "CreatorRequestId"} for x in found], "MaxResults")
+    found = [{k: v for k, v in x.items() if k != "CreatorRequestId"} for x in found]
+    for x in found:
+        x["DnsConfig"] = {k: v for k, v in x["DnsConfig"].items() if k != "NamespaceId"}
+    items, more = page(call, found, "MaxResults")
     return {"Services": items, **more}
 
 
 @instead(MAP, "UpdateService")
 def update_service(call):
     x, new = find_service(call), call.params["Service"]
+    moved = x["instances"] and x["DnsConfig"]  # only then there are records
     x.update(pick(new, "Description", "HealthCheckConfig"))
     if new.get("DnsConfig"):
         x["DnsConfig"]["DnsRecords"] = deepcopy(new["DnsConfig"]["DnsRecords"])
-    elif "DnsConfig" in x and "DnsConfig" not in new:  # what is not in the request goes away
-        del x["DnsConfig"]
+    else:  # what is not in the request goes away
+        x["DnsConfig"] = {}
     if "HealthCheckConfig" not in new:
         x.pop("HealthCheckConfig", None)
     write_instances(call, x)
-    return step(call, "UPDATE_SERVICE", {"SERVICE": x["Id"]}, "DnsConfig" in x)
+    return step(
+        call,
+        "UPDATE_SERVICE",
+        {"SERVICE": x["Id"]},
+        dns_change(call, find_space(call, x["NamespaceId"])) if moved else None,
+    )
 
 
 @instead(MAP, "DeleteService")
@@ -1369,11 +1413,11 @@ def values(kind, a):
 def write_instances(call, x):
     """The records of all instances of a service in its zone."""
     space = find_space(call, x["NamespaceId"])
-    if "DnsProperties" not in space["Properties"]:
+    if zone_of(space) is None:
         return
     with LOCKS["route53"]:
-        zone = find_zone(space["Properties"]["DnsProperties"]["HostedZoneId"])
-        name, config = full(f"{x['Name']}.{space['Name']}"), x.get("DnsConfig") or {"DnsRecords": []}
+        zone = zone_of(space)
+        name, config = full(f"{x['Name']}.{space['Name']}"), x["DnsConfig"] or {"DnsRecords": []}
         records = [r for r in zone["records"] if r["Name"] != name and not r["Name"].endswith("." + name)]
         for id_, i in x["instances"].items():
             a = i["Attributes"]
@@ -1390,10 +1434,15 @@ def write_instances(call, x):
                     value += host
                     for kind in ("A", "AAAA"):
                         if values(kind, a):
-                            own = {"Name": host, "Type": kind, "TTL": r["TTL"]}
+                            own = {**one, "Name": host, "Type": kind, "TTL": r["TTL"]}
                             records.append({**own, "ResourceRecords": [{"Value": values(kind, a)}]})
                 records.append({**one, "TTL": r["TTL"], "ResourceRecords": [{"Value": value}]})
         zone["records"] = records
+
+
+def for_instance(call, x):
+    """A service without DNS has nothing to do in Route 53, and says so."""
+    return dns_change(call, find_space(call, x["NamespaceId"]), True) if x["DnsConfig"] else "DNS_UPDATE_SKIPPED"
 
 
 def find_instance(call, x):
@@ -1426,7 +1475,7 @@ def register(call):
     x["instances"][p["InstanceId"]]["health"] = a.get("AWS_INIT_HEALTH_STATUS", "HEALTHY")
     x["revision"] += 1
     write_instances(call, x)
-    return step(call, "REGISTER_INSTANCE", {"INSTANCE": p["InstanceId"], "SERVICE": x["Id"]}, "DnsConfig" in x)
+    return step(call, "REGISTER_INSTANCE", {"INSTANCE": p["InstanceId"], "SERVICE": x["Id"]}, for_instance(call, x))
 
 
 def address_of(call, id_):
@@ -1461,7 +1510,7 @@ def deregister(call):
     x["revision"] += 1
     write_instances(call, x)
     return step(
-        call, "DEREGISTER_INSTANCE", {"INSTANCE": call.params["InstanceId"], "SERVICE": x["Id"]}, "DnsConfig" in x
+        call, "DEREGISTER_INSTANCE", {"INSTANCE": call.params["InstanceId"], "SERVICE": x["Id"]}, for_instance(call, x)
     )
 
 

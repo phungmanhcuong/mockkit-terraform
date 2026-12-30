@@ -5,6 +5,7 @@ import secrets
 from ..layer import ACCOUNT, Refuse, after, backend, before, instead
 from ..shelves import deepcopy, ec2_id, shelf
 from ..things import Kind, everywhere, matches, with_token
+from . import network
 from .servers import ENDED, KEPT
 
 ZONES = {  # the DNS zones of network load balancers, from the documentation of AWS
@@ -47,12 +48,13 @@ TCP = {
     **HEALTH,
 }
 GENEVE = {
+    "send_tcp_reset.on_unhealthy.enabled": "false",
+    "send_tcp_reset.on_deregistration.enabled": "false",
     "deregistration_delay.timeout_seconds": "300",
     "stickiness.enabled": "false",
     "stickiness.type": "source_ip_dest_ip_proto",
     "target_failover.on_deregistration": "no_rebalance",
     "target_failover.on_unhealthy": "no_rebalance",
-    "load_balancing.cross_zone.enabled": "use_load_balancer_configuration",
 }
 
 
@@ -87,16 +89,54 @@ def balancers(call):
         if not x["groups"]:
             b.pop("SecurityGroups", None)
         if x["type"] == "gateway":
+            for z in b.get("AvailabilityZones") or []:
+                z.pop("LoadBalancerAddresses", None)
             for k in ("DNSName", "CanonicalHostedZoneId", "Scheme", "EnablePrefixForIpv6SourceNat"):
                 b.pop(k, None)
 
 
 @before("elbv2", "DeleteLoadBalancer")
 def balancer_ends(call):
-    """servers.py keeps the public card of a balancer for HTTP for a while. These have none."""
+    """servers.py keeps the card of a balancer for HTTP for a while. These have one in each zone, of another kind."""
     arn = call.params["LoadBalancerArn"]
-    if shelf(call, "tcp").pop(arn, None) and ENDED:
-        ENDED.pop()
+    x = shelf(call, "tcp").pop(arn, None)
+    if x is None or not ENDED:
+        return
+    at, card = ENDED.pop()
+    if x["type"] == "gateway":
+        return
+    b, ec2 = call.state().load_balancers[arn], backend("ec2", call.region)
+    group = ec2.get_default_security_group(card["VpcId"])
+    for s in b.subnets:
+        net = s if hasattr(s, "cidr_block") else ec2.get_subnet(s)
+        c, ip = deepcopy(card), net.cidr_block.rsplit(".", 1)[0] + ".20"
+        name = f"ip-{ip.replace('.', '-')}.ec2.internal"
+        for k in ("ConnectionTrackingConfiguration", "Association"):
+            c.pop(k, None)
+        c["Attachment"] = {
+            "AttachmentId": ec2_id("ela-attach"),
+            "DeleteOnTermination": False,
+            "DeviceIndex": 1,
+            "InstanceOwnerId": "amazon-aws",
+            "Status": "attached",
+        }
+        c.update(
+            AvailabilityZone=net.availability_zone,
+            AvailabilityZoneId=net._availability_zone.zone_id,
+            InterfaceType="network_load_balancer",
+            NetworkInterfaceId=ec2_id("eni"),
+            Operator={"Managed": False, "HiddenByDefault": False},
+            PrivateDnsName=name,
+            PrivateIpAddress=ip,
+            PrivateIpAddresses=[{"Primary": True, "PrivateDnsName": name, "PrivateIpAddress": ip}],
+            RequesterId=ACCOUNT,
+            SourceDestCheck=False,
+            SubnetId=net.id,
+        )
+        c["later"] = {"InterfaceType": "interface"}
+        if not c["Groups"]:
+            c["later"]["Groups"] = [{"GroupId": group.id, "GroupName": "default"}]
+        ENDED.append((at, c))
 
 
 def filled(call, key, defaults):
@@ -124,19 +164,41 @@ def keeps_address(tg):
     return "false" if tg.target_type == "ip" and tg.protocol in ("TCP", "TLS") else "true"
 
 
+def longer_id(call):
+    """Two figures more than the others."""
+    all_, tags = call.state().target_groups, call.state().tagging_service
+    own = all_.pop(call.answer["TargetGroups"][0]["TargetGroupArn"])
+    old = tags.list_tags_for_resource(own.arn)["Tags"]
+    own.arn = own.arn.rsplit("/", 1)[0] + "/00" + secrets.token_hex(8)
+    all_[own.arn] = own
+    tags.tag_resource(own.arn, old)
+    call.answer["TargetGroups"][0]["TargetGroupArn"] = own.arn
+
+
 @after("elbv2", "CreateTargetGroup", "DescribeTargetGroups")
 def target_groups(call):
+    if call.operation == "CreateTargetGroup" and call.params.get("Protocol") == "GENEVE":
+        longer_id(call)
     for t in call.answer["TargetGroups"]:
         if t.get("Protocol") not in ("TCP", "UDP", "TCP_UDP", "TLS", "GENEVE"):
             continue
         for k in ("ProtocolVersion", "Matcher"):
             t.pop(k, None)
-        if not t.get("HealthCheckPath") or t.get("HealthCheckProtocol") not in ("HTTP", "HTTPS"):
+        web = t.get("HealthCheckProtocol") in ("HTTP", "HTTPS")
+        if web:
+            t["HealthCheckPath"] = t.get("HealthCheckPath") or "/"
+            t["Matcher"] = {"HttpCode": (call.params.get("Matcher") or {}).get("HttpCode") or "200-399"}
+            own = call.state().target_groups[t["TargetGroupArn"]]
+            if call.operation == "CreateTargetGroup":
+                shelf(call, "matcher")[own.arn] = t["Matcher"]
+            t["Matcher"] = deepcopy(shelf(call, "matcher").get(own.arn, t["Matcher"]))
+        else:
             t.pop("HealthCheckPath", None)
         t.setdefault("HealthCheckPort", "traffic-port")
         if call.operation == "CreateTargetGroup" and "HealthCheckTimeoutSeconds" not in call.params:
-            t["HealthCheckTimeoutSeconds"] = 10
-            call.state().target_groups[t["TargetGroupArn"]].healthcheck_timeout_seconds = 10
+            wait = 5 if t["Protocol"] == "GENEVE" else 6 if t["HealthCheckProtocol"] == "HTTP" else 10
+            t["HealthCheckTimeoutSeconds"] = wait
+            call.state().target_groups[t["TargetGroupArn"]].healthcheck_timeout_seconds = wait
         if call.operation == "CreateTargetGroup":
             t.pop("LoadBalancerArns", None)
 
@@ -150,6 +212,9 @@ def listeners(call):
         for a in l["DefaultActions"]:
             for g in (a.get("ForwardConfig") or {}).get("TargetGroups") or []:
                 g.pop("Weight", None)
+            if "listener/gwy/" in l["ListenerArn"]:
+                a.pop("Order", None)
+                (a.get("ForwardConfig") or {}).pop("TargetGroupStickinessConfig", None)
         if "listener/gwy/" in l["ListenerArn"]:
             l.pop("Port", None)
             l.pop("Protocol", None)
@@ -158,7 +223,10 @@ def listeners(call):
 @after("elbv2", "DescribeListenerAttributes", "ModifyListenerAttributes")
 def listener_attributes(call):
     if "listener/net/" in call.params["ListenerArn"] or "listener/gwy/" in call.params["ListenerArn"]:
-        filled(call, call.params["ListenerArn"], {"tcp.idle_timeout.seconds": "350"})
+        more = (
+            {"send_tcp_reset.on_idle_timeout.enabled": "false"} if "listener/gwy/" in call.params["ListenerArn"] else {}
+        )
+        filled(call, call.params["ListenerArn"], {"tcp.idle_timeout.seconds": "350", **more})
 
 
 # --- PrivateLink: the side that offers a service ----------------------------------------------------------------------
@@ -204,6 +272,9 @@ def service(call, x, one=True):
     )
     if d.get("PrivateDnsName"):
         out["PrivateDnsNameConfiguration"] = x["proof"]
+    if d["GatewayLoadBalancerArns"]:  # no names, and only for its own region
+        for k in ("RemoteAccessEnabled", "BaseEndpointDnsNames", "SupportedRegions", "PrivateDnsNameConfiguration"):
+            del out[k]
     for k in ("NetworkLoadBalancerArns", "GatewayLoadBalancerArns"):
         if not out[k]:
             del out[k]
@@ -316,7 +387,7 @@ def modify_allowed(call):
             added.append(x["allowed"][who])
     for who in p.get("RemoveAllowedPrincipals") or []:
         x["allowed"].pop(who, None)
-    return {**({"AddedPrincipals": added} if added else {}), "ReturnValue": True}
+    return {"AddedPrincipals": added, "ReturnValue": True}
 
 
 @instead("ec2", "DescribeVpcEndpointServicePermissions")
@@ -334,6 +405,13 @@ def service_is_there(call):
     name = call.params.get("ServiceName") or ""
     if name.startswith("com.amazonaws.vpce.") and everywhere(name.split(".")[-1]) is None:
         raise Refuse("InvalidServiceName", f"The Vpc Endpoint Service '{name}' does not exist")
+    x = SERVICE.shelf(call).get(name.split(".")[-1]) if name.startswith("com.amazonaws.vpce.") else None
+    if x is not None:
+        zones = service(call, x)["AvailabilityZones"]
+        for s in call.params.get("SubnetIds") or []:
+            if call.state().get_subnet(s).availability_zone not in zones:
+                text = f"The VPC endpoint service {name} does not support the availability zone of the subnet: {s}."
+                raise Refuse("InvalidParameter", text)
 
 
 def accepted(call, endpoint):
@@ -359,7 +437,9 @@ def connections(call, id_=None):
     for e in call.state().vpc_end_points.values():
         name = e.service_name.split(".")[-1]
         if e.service_name.startswith("com.amazonaws.vpce.") and name in SERVICE.shelf(call) and id_ in (None, name):
-            state = "deleted" if e.state == "deleted" else accepted(call, e)
+            state = "deleted" if e.state == "deleted" else accepted(call, e).replace("pendingAcceptance", "pending")
+            word = (shelf(call, "endpoint").get(e.id) or {}).get("word", "")
+            link = shelf(call, "endpoint link").setdefault(e.id, ec2_id("vpce-con"))
             out.append(
                 {
                     "ServiceId": name,
@@ -368,14 +448,16 @@ def connections(call, id_=None):
                     "VpcEndpointState": state,
                     "CreationTimestamp": e.creation_timestamp,
                     "NetworkLoadBalancerArns": SERVICE.shelf(call)[name]["data"]["NetworkLoadBalancerArns"],
+                    "DnsEntries": network.link_names(call, e, word)[::-1],
                     "IpAddressType": "ipv4",
+                    "VpcEndpointConnectionId": link,
+                    "Tags": [],
                     "VpcEndpointRegion": call.region,
                 }
             )
     return out
 
 
-# from the documentation
 @instead("ec2", "DescribeVpcEndpointConnections")
 def describe_connections(call):
     return {"VpcEndpointConnections": [c for c in connections(call) if matches(c, call.params.get("Filters"))]}
@@ -400,7 +482,7 @@ NOTE = Kind(
 
 
 def note(x):
-    out = NOTE.view(x, tags=False)
+    out = {"ServiceRegion": x["region"], **NOTE.view(x, tags=False)}
     return {**out, "ConnectionNotificationType": "Topic", "ConnectionNotificationState": "Enabled"}
 
 
@@ -414,6 +496,7 @@ def create_note(call):
         ConnectionNotificationArn=p["ConnectionNotificationArn"],
         ConnectionEvents=list(p["ConnectionEvents"]),
     )
+    x["region"] = call.region
     return with_token(call, {"ConnectionNotification": note(x)})
 
 

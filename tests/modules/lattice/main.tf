@@ -54,7 +54,7 @@ resource "aws_vpclattice_target_group" "addresses" {
   config {
     port             = 443
     protocol         = "HTTPS"
-    protocol_version = "HTTP2"
+    protocol_version = "HTTP1"
     vpc_identifier   = aws_vpc.main.id
 
     health_check {
@@ -205,7 +205,7 @@ resource "aws_vpclattice_listener_rule" "closed" {
 
   action {
     fixed_response {
-      status_code = 403
+      status_code = 500
     }
   }
 }
@@ -255,7 +255,8 @@ resource "aws_cloudwatch_log_group" "main" {
 }
 
 resource "aws_s3_bucket" "logs" {
-  bucket = "${var.name}-lattice-logs"
+  bucket        = "${var.name}-lattice-logs"
+  force_destroy = true # AWS writes a folder into it at once
 }
 
 resource "aws_vpclattice_access_log_subscription" "service" {

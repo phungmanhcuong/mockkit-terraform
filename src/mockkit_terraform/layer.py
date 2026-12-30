@@ -246,7 +246,9 @@ class Layer:
         except Ready as e:
             return call.written(e.answer)
         except Refuse as e:
-            status, headers, data = call.written(ServiceException(e.code, e.message))
+            error = ServiceException(e.code, e.message)
+            error.Message = e.message  # some services write it with a capital letter
+            status, headers, data = call.written(error)
             return e.status or status, headers, data
         except Exception:
             traceback.print_exc()

@@ -625,9 +625,10 @@ def cards_of_ended_balancers(call):
             continue
         if age >= 5:
             c.pop("Attachment")
-            c["Status"] = "available"
+            c.update(c.get("later") or {}, Status="available")
         elif age >= 3:
             c["Attachment"] = {**c["Attachment"], "Status": "detaching"}
+        c.pop("later", None)
         have = {
             "description": [c["Description"]],
             "group-id": [g["GroupId"] for g in c["Groups"]],

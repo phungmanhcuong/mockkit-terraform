@@ -52,8 +52,18 @@ resource "aws_ec2_transit_gateway_peering_attachment" "ab" {
   peer_region             = "us-east-1"
 }
 
+# In one region each side has an attachment of its own: only the one of the other side can be accepted.
+data "aws_ec2_transit_gateway_peering_attachment" "ab" {
+  filter {
+    name   = "transit-gateway-id"
+    values = [aws_ec2_transit_gateway.this["b"].id]
+  }
+
+  depends_on = [aws_ec2_transit_gateway_peering_attachment.ab]
+}
+
 resource "aws_ec2_transit_gateway_peering_attachment_accepter" "ab" {
-  transit_gateway_attachment_id = aws_ec2_transit_gateway_peering_attachment.ab.id
+  transit_gateway_attachment_id = data.aws_ec2_transit_gateway_peering_attachment.ab.id
 }
 
 resource "aws_ec2_transit_gateway_connect" "sdwan" {

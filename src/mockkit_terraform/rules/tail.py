@@ -72,9 +72,10 @@ def modify_store(call):
 
 
 def users(call, arn_):
+    """The load balancers with a listener that trusts this store."""
     trust = lambda l: shelf(call, "mutual").get(l.arn) or {}
     return [
-        l.arn
+        b.arn
         for b in call.state().load_balancers.values()
         for l in b.listeners.values()
         if trust(l).get("TrustStoreArn") == arn_
@@ -142,6 +143,29 @@ def mutual(call):
             if l["MutualAuthentication"].get("Mode") == "verify":
                 l["MutualAuthentication"].setdefault("IgnoreClientCertificateExpiry", False)
                 l["MutualAuthentication"].setdefault("AdvertiseTrustStoreCaNames", "off")
+                l["MutualAuthentication"]["TrustStoreAssociationStatus"] = "active"
+
+
+# --- rules of listeners -----------------------------------------------------------------------------------------------
+
+
+@after("elbv2", "CreateRule", "DescribeRules", "ModifyRule")
+def rules_in_full(call):
+    """AWS repeats a condition in its old short form, too."""
+    for r in call.answer["Rules"]:
+        r.setdefault("Transforms", [])
+        for c in r.get("Conditions") or []:
+            config = {"path-pattern": "PathPatternConfig", "host-header": "HostHeaderConfig"}.get(c.get("Field"))
+            values = (c.get(config) or {}).get("Values") or c.get("Values") or []
+            if config and values:
+                c.update({"Values": list(values), config: {**(c.get(config) or {}), "Values": list(values)}})
+
+
+@after("elbv2", "AddListenerCertificates")
+def only_the_new(call):
+    call.answer["Certificates"] = [
+        {"CertificateArn": c["CertificateArn"], "IsDefault": False} for c in call.params["Certificates"]
+    ]
 
 
 # --- a way in for administrators --------------------------------------------------------------------------------------
@@ -151,7 +175,7 @@ DOOR = Kind(
     "InstanceConnectEndpointId",
     ("InvalidInstanceConnectEndpointId.NotFound", "The instance connect endpoint ID '{}' does not exist"),
     words=("create-in-progress", "create-complete", "delete-in-progress", "delete-complete"),
-    seen=0,
+    seen=60,
 )
 
 
@@ -171,7 +195,8 @@ def create_door(call):
         NetworkInterfaceIds=[card.id],
         VpcId=subnet.vpc_id,
         AvailabilityZone=subnet.availability_zone,
-        CreatedAt=now(),
+        AvailabilityZoneId=subnet.availability_zone_id,
+        CreatedAt=now().replace(microsecond=0),
         SubnetId=subnet.id,
         PreserveClientIp=str(p.get("PreserveClientIp", "false")).lower() == "true",
         SecurityGroupIds=p.get("SecurityGroupIds") or [ec2.get_default_security_group(subnet.vpc_id).id],
@@ -183,12 +208,27 @@ def create_door(call):
         DnsName=name,
         FipsDnsName=name.replace("ec2-instance", "fips.ec2-instance"),
     )
-    return with_token(call, {"InstanceConnectEndpoint": DOOR.view(x)})
+    first = door(x)
+    first.pop("AvailabilityZone")
+    first.pop("AvailabilityZoneId")
+    return with_token(call, {"InstanceConnectEndpoint": first})
+
+
+def door(x, tags=True):
+    """Its card and its names are there when it is ready, and go first."""
+    out = {**DOOR.view(x, tags), "StateMessage": ""}
+    if out["State"] == "create-complete":
+        new = {k: out[k].replace("amazonaws.com", "api.aws") for k in ("DnsName", "FipsDnsName")}
+        out["PublicDnsNames"] = {"Ipv4": {k: out[k] for k in new}, "Dualstack": new}
+    else:
+        del out["DnsName"], out["FipsDnsName"]
+        out["NetworkInterfaceIds"] = []
+    return out
 
 
 @instead("ec2", "DescribeInstanceConnectEndpoints")
 def describe_doors(call):
-    return DOOR.answer(call, "InstanceConnectEndpoints", call.params.get("InstanceConnectEndpointIds"))
+    return DOOR.answer(call, "InstanceConnectEndpoints", call.params.get("InstanceConnectEndpointIds"), door)
 
 
 @instead("ec2", "ModifyInstanceConnectEndpoint")
@@ -206,7 +246,7 @@ def delete_door(call):
     x = DOOR.drop(call, call.params["InstanceConnectEndpointId"])
     for card in x["data"]["NetworkInterfaceIds"]:
         call.state().enis.pop(card, None)
-    return {"InstanceConnectEndpoint": DOOR.view(x)}
+    return {"InstanceConnectEndpoint": door(x, tags=False)}
 
 
 # --- more addresses for a NAT gateway ---------------------------------------------------------------------------------

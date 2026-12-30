@@ -17,6 +17,7 @@ def main() -> None:
 
     for module in sorted(m.name for m in pkgutil.iter_modules(rules.__path__)):
         import_module(f"{rules.__name__}.{module}")
+    default_user_config.setdefault("iam", {})["load_aws_managed_policies"] = True  # like AWSLambdaBasicExecutionRole
     default_user_config.setdefault("stepfunctions", {})["execute_state_machine"] = True  # workflows really run
     dispatcher, runner = moto.server.DomainDispatcherApplication, Runner.from_environment()
     moto.server.DomainDispatcherApplication = lambda *a: Layer(dispatcher(*a), runner)

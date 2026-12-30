@@ -78,7 +78,7 @@ resource "aws_route53_record" "alias" {
 # --- health checks
 
 resource "aws_route53_health_check" "http" {
-  ip_address        = "192.0.2.1"
+  ip_address        = "8.8.8.8" # AWS forbids reserved addresses
   type              = "HTTP_STR_MATCH"
   port              = 80
   resource_path     = "/"

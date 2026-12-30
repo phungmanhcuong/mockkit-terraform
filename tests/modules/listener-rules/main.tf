@@ -177,7 +177,7 @@ resource "aws_vpc_endpoint_service" "firewall" {
 
 resource "aws_vpc_endpoint" "firewall" {
   service_name      = aws_vpc_endpoint_service.firewall.service_name
-  subnet_ids        = [aws_subnet.this[1].id]
+  subnet_ids        = [aws_subnet.this[0].id] # the zone of the load balancer
   vpc_endpoint_type = "GatewayLoadBalancer"
   vpc_id            = aws_vpc.main.id
 }

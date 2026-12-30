@@ -43,11 +43,16 @@ ID = re.compile(
   |(?P<shared>(?<=<pre_shared_key>)[\w.]+)
   |(?P<dnszone>\bZ[A-Z0-9]{12,31}\b)
   |(?P<dnschange>\bC[A-Z0-9]{12,31}\b)
-  |(?P<nameserver>\bns-\d{1,4}\.awsdns-\d\d(?=\.))
+  |(?P<nameserver>\bns-\d{1,4}\.awsdns-\d\d\.(?:com|net|org|co\.uk)\b)
+  |(?P<wafurl>(?<=https://)[0-9a-f]{12}(?=\.[a-z0-9-]+\.(?:captcha-)?sdk\.awswaf\.com)|(?<=awswaf\.com/)[0-9a-f]{12}/[0-9a-f]{12}(?=/))
+  |(?P<proof>(?<=_)[0-9a-f]{20}\b|(?<=vpc-lattice:)[0-9a-f]{20}\b)
+  |(?P<door>(?<=eice-[0-9a-f]{17}\.)[0-9a-f]{8}\b)
+  |(?P<geneve>(?<=/)00[0-9a-f]{16}\b)
+  |(?P<delegation>(?<=/delegationset/)N[A-Z0-9]{12,31}\b|\bN0[A-Z0-9]{19}\b)
   |(?P<job>\b[a-z0-9]{32}-[a-z0-9]{8}\b)
   |(?P<map>\b(?:ns|srv)-[a-z0-9]{16}\b)
   |(?P<trace>\b1-[0-9a-f]{8}-[0-9a-f]{24}\b)
-  |(?P<six>\b2600:1f[0-9a-f]{2}:[0-9a-f]{1,4}:[0-9a-f]{2})(?=[0-9a-f]{2}::/)
+  |(?P<six>\b2600:1f[0-9a-f]{2}:[0-9a-f]{1,4}:[0-9a-f]{0,2})(?=[0-9a-f]{2}::/)
   |(?P<point>(?<=vpce-[0-9a-f]{17}-)[a-z0-9]{8}\b)
   |(?P<pool>\b[a-z]{2}(?:-[a-z]+)+-\d_[A-Za-z0-9]{9}\b)
   |(?P<client>\b(?=[a-z]*\d)[a-z0-9]{26}\b)
@@ -62,6 +67,7 @@ OPAQUE = {
     "Signature",
     "RequesterId",
     "PreSharedKey",
+    "APIKey",
     "ReceiptHandle",
     "NextToken",
     "nextToken",

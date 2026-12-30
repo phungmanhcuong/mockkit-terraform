@@ -1,8 +1,8 @@
 """Route 53: zones, records, health checks, DNSSEC, traffic policies, lists of addresses.
 
 Compared with recordings of real AWS, except where a line says "from the documentation".
-No recording holds a refusal of Route 53. Their words come from the documentation of AWS, its known messages, or moto:
-all of them are not checked, and "words not checked" marks those that were written here.
+Of the refusals only that of a forbidden address is in a recording. The words of all others come from the documentation of
+AWS, its known messages, or moto, and are not checked, and "words not checked" marks those that were written here.
 """
 
 import base64
@@ -318,15 +318,16 @@ def find_zone(id_):
 
 
 def four_servers():
-    """One of each kind. AWS mixes the four, here they always have the order of a private zone."""
-    kinds = ((3, "co.uk"), (0, "com"), (2, "org"), (1, "net"))
+    """One of each kind, in any order."""
+    kinds = [(0, "com"), (1, "net"), (2, "org"), (3, "co.uk")]
+    random.shuffle(kinds)
     return [f"ns-{n * 512 + random.randrange(512)}.awsdns-{random.randrange(64):02d}.{end}" for n, end in kinds]
 
 
 INNER_SERVERS = ["ns-1536.awsdns-00.co.uk", "ns-0.awsdns-00.com", "ns-1024.awsdns-00.org", "ns-512.awsdns-00.net"]
 
 
-def new_zone(name, reference, vpc=None, comment=None, delegation=None, service=None, least=86400):
+def new_zone(name, reference, vpc=None, comment=None, delegation=None, service=None):
     """A zone starts with its name servers and the record of who is responsible."""
     servers = INNER_SERVERS if vpc else delegation["servers"] if delegation else four_servers()
     zone = {
@@ -346,7 +347,7 @@ def new_zone(name, reference, vpc=None, comment=None, delegation=None, service=N
         "checks": {},
         "tags": [],
     }
-    who = f"{servers[0]}. awsdns-hostmaster.amazon.com. 1 7200 900 1209600 {least}"
+    who = f"{servers[0]}. awsdns-hostmaster.amazon.com. 1 7200 900 1209600 86400"
     zone["records"] = [
         {"Name": zone["name"], "Type": "NS", "TTL": 172800, "ResourceRecords": [{"Value": s + "."} for s in servers]},
         {"Name": zone["name"], "Type": "SOA", "TTL": 900, "ResourceRecords": [{"Value": who}]},
@@ -681,7 +682,7 @@ def create_delegation(call):
                 "DelegationSetAlreadyReusable", "The specified delegation set has already been marked as reusable."
             )
     x = {
-        "id": code(20, "N"),
+        "id": code(19, "N0"),
         "reference": p["CallerReference"],
         "servers": zone["servers"] if zone else four_servers(),
     }
@@ -756,7 +757,6 @@ def list_many_tags(call):
 # --- health checks ----------------------------------------------------------------------------------------------------
 
 WEB = ("HTTP", "HTTPS", "HTTP_STR_MATCH", "HTTPS_STR_MATCH")
-LISTS = {"ChildHealthChecks", "Regions"}
 RANGES = (  # from the documentation: from here AWS looks at the servers
     "15.177.0.0/18 54.183.255.128/26 54.228.16.0/26 54.232.40.64/26 54.241.32.64/26 54.243.31.192/26 54.244.52.192/26 "
     "54.245.168.0/26 54.248.220.0/26 54.250.253.192/26 54.251.31.128/26 54.252.79.128/26 54.252.254.192/26 "
@@ -773,7 +773,7 @@ def find_check(id_):
 
 def full_config(c):
     """What was asked, with what AWS adds itself."""
-    c = {k: v for k, v in c.items() if v not in (None, [], "")}
+    c = {k: sorted(v) if isinstance(v, list) else v for k, v in c.items() if v not in (None, [], "")}
     kind = c["Type"]
     c = {"Inverted": False, "Disabled": False, **c}
     if kind in (*WEB, "TCP"):
@@ -792,6 +792,10 @@ def full_config(c):
 def check_config(c):
     kind = c["Type"]
     wrong = None
+    if c.get("IPAddress"):
+        ip = ipaddress.ip_address(c["IPAddress"])
+        if not ip.is_global or ip.is_multicast:  # private, local, or only for examples
+            raise Refuse("InvalidInput", f"IPv{ip.version} address {ip} is forbidden")
     if kind in (*WEB, "TCP") and not (c.get("IPAddress") or c.get("FullyQualifiedDomainName")):
         wrong = "Invalid parameter : Exactly one of [IPAddress, FullyQualifiedDomainName] must be given."
     elif kind == "TCP" and not c.get("Port"):

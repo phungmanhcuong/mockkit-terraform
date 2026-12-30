@@ -127,6 +127,11 @@ def settings(p):
     out = pick(p, *AS_GIVEN)
     out["LambdaConfig"] = triggers(p.get("LambdaConfig"))
     out["Policies"] = policies(p.get("Policies"))
+    if not out.get("AccountRecoverySetting"):
+        ways = ("verified_email", "verified_phone_number")
+        out["AccountRecoverySetting"] = {
+            "RecoveryMechanisms": [{"Name": w, "Priority": i + 1} for i, w in enumerate(ways)]
+        }
     template = {"DefaultEmailOption": "CONFIRM_WITH_CODE", **(p.get("VerificationMessageTemplate") or {})}
     for old, new in SAME_TEXT.items():
         text = p.get(old) or template.get(new)

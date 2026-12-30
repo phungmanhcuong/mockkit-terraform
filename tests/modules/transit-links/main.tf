@@ -34,13 +34,7 @@ variable "note" {
 }
 
 resource "aws_ec2_transit_gateway" "main" {
-  description                     = var.note
-  default_route_table_association = "disable"
-  default_route_table_propagation = "disable"
-
-  lifecycle {
-    ignore_changes = [default_route_table_association, default_route_table_propagation]
-  }
+  description = var.note
 }
 
 resource "aws_ec2_transit_gateway_vpc_attachment" "main" {

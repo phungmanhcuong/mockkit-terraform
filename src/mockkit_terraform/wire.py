@@ -65,6 +65,8 @@ def identify(service, method, path, headers, body):
     """(service model, operation name, values from the path). headers in small letters."""
     if service == "apigateway" and path.startswith("/v2/"):  # HTTP and WebSocket APIs sign with the name of REST APIs
         service = "apigatewayv2"
+    if service == "elasticloadbalancing" and b"Version=2012-06-01" in body:  # classic load balancers
+        service = "elb"
     m = service_model(service, path.startswith("/v20180820/"))
     if "x-amz-target" in headers:
         return m, headers["x-amz-target"].split(".")[-1], {}

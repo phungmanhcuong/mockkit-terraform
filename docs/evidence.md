@@ -33,11 +33,25 @@ both. With moto alone it was 147.
 > The held-back flows are variations of 16 modules: new, but not strangers. A module of a very different kind may score lower.
 > By service: [which AWS services were compared](services.md).
 
+## Rights of the pipeline
+
+[`--runner-policy`](pipeline-rights.md) decides what a policy allows. Three comparisons with real AWS:
+
+| Compared | Result |
+|---|---|
+| 59 decisions, asked from AWS's policy simulator on 30 December 2026: wildcards, denies, conditions, tags, boundaries | 59 the same |
+| All 159 recordings, sent by a pipeline that may do everything | Nothing refused; the exact resource was found for more than 99% of the permissions |
+| Mistakes from a [GitLab pipeline on real AWS](https://github.com/phungmanhcuong/terraform-testing-lab/tree/main/gitlab-ci) on 27 December 2026: a role that may not be passed, code that creates a role | Both refused at the same step, for the same action |
+
+Which permission an operation needs comes from AWS's own list. That a pipeline **without** one of them fails on AWS in the same
+place was seen only for the mistakes of that pipeline.
+
 ## Check it yourself
 
 | Command | What it does |
 |---|---|
 | `uv run pytest tests/test_like_real_aws.py` | All recordings, about one minute, no AWS login |
+| `uv run pytest tests/test_rights.py` | The rights of the pipeline, about one minute, no AWS login |
 | `uv run python tests/score.py plain seen` | moto alone on one set |
 | `uv run python tests/score.py like-aws held-back-c` | The same with the rules |
 | `uv run python tests/score.py like-aws seen kms --all` | One flow, with every difference |

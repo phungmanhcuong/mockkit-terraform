@@ -4,5 +4,6 @@ Copyright 2026 phungmanhcuong
 This project is not affiliated with, endorsed by, or sponsored by Amazon Web Services, Inc. or its affiliates, or HashiCorp.
 "AWS" and the names of its services are trademarks of Amazon.com, Inc. or its affiliates. "Terraform" is a trademark of HashiCorp.
 
+src/mockkit_terraform/data/rights.json is made from the service reference that AWS publishes for programs.
 It uses moto (Apache-2.0), https://github.com/getmoto/moto, as a dependency.
 tests/recordings/ holds answers of real AWS services. Account numbers, names, addresses and owner IDs are replaced.

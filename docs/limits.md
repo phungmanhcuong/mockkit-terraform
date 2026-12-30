@@ -5,18 +5,19 @@ A green test here is strong evidence, no proof. Run your most important flows on
 
 | Question | Answer here |
 |---|---|
-| May my pipeline create this? | [Not checked](#rights) |
+| May my pipeline create this? | [Only if you give its policy](#rights) |
 | Is every service like AWS? | [22 services, the recorded operations](#services) |
 | Does my code run? | [No](#nothing-really-runs) |
 | How long does it take on AWS? | [Only roughly](#time) |
 
 ## Rights
 
-**Your own rights are not checked.** Whoever runs Terraform is an administrator here.
+**Without `--runner-policy`, your own rights are not checked:** whoever runs Terraform is an administrator. With it, each request is
+checked against the policy of your pipeline: [how, and what stays open](pipeline-rights.md#what-it-does-not-know).
 
 | Checked | Not checked |
 |---|---|
-| Policies of keys, queues and workflow roles; who may use a Lambda, workflow or trail role | Whether your pipeline may create a bucket |
+| Policies of keys, queues and workflow roles; who may use a Lambda, workflow or trail role | Permissions that AWS needs behind the scenes, beside `iam:PassRole` and tags |
 | Names of roles in trust policies and in key policies | Names of roles in other policies |
 
 ## Services

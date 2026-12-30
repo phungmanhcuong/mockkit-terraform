@@ -7,8 +7,8 @@ flowchart TB
     Q{"What can be<br/>wrong?"}
     Q -->|"a name, a type,<br/>a missing value"| V["<b>terraform validate</b><br/>and plan"]
     Q -->|"your own logic:<br/>count, conditions, names"| M["<b>mock_provider</b><br/>assert the plan"]
-    Q -->|"AWS says no, or the<br/>parts do not fit together"| K["<b>mockkit-terraform</b><br/>create it and use it"]
-    Q -->|"your rights, real code,<br/>speed, another service"| A["<b>real AWS</b><br/>a test account"]
+    Q -->|"AWS says no, the parts do<br/>not fit, a right is missing"| K["<b>mockkit-terraform</b><br/>create it and use it"]
+    Q -->|"real code, speed,<br/>another service"| A["<b>real AWS</b><br/>a test account"]
 ```
 
 | | `validate` | `mock_provider` | mockkit-terraform | Real AWS |
@@ -17,7 +17,7 @@ flowchart TB
 | AWS refuses a value | | | ✅ [compared operations](services.md) | ✅ |
 | Parts work together: a message arrives, a file can be read | | | ✅ | ✅ |
 | An upgrade keeps the data | | | ✅ | ✅ |
-| Rights of your pipeline | | | | ✅ |
+| Rights of your pipeline | | | ✅ [with its policy](pipeline-rights.md) | ✅ |
 | Lambda code, containers, a website really run | | | | ✅ |
 | Needs an account, costs money | no | no | no | yes |
 

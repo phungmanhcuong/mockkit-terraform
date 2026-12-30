@@ -33,13 +33,13 @@ def load(path):
     return head, [json.loads(x) for x in lines[1:]]
 
 
-def start(kind):
+def start(kind, more=None):
     import socket
 
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    env = {**os.environ, "MOTO_ACCOUNT_ID": "111122223333", "AWS_DEFAULT_REGION": "us-east-1"}
+    env = {**os.environ, "MOTO_ACCOUNT_ID": "111122223333", "AWS_DEFAULT_REGION": "us-east-1", **(more or {})}
     p = subprocess.Popen(
         [*SERVER[kind], "-H", "127.0.0.1", "-p", str(port)],
         stdout=subprocess.DEVNULL,
@@ -60,10 +60,10 @@ def start(kind):
     return p, address
 
 
-def run(kind, path):
+def run(kind, path, more=None):
     """One recording on a new simulator: its head, all compared values, all requests with their values, and what was skipped."""
     head, records = load(path)
-    server, address = start(kind)
+    server, address = start(kind, more)
     try:
         r = Replay(address)
         calls = [(rec, rows) for rec, rows in r.flow(records)]

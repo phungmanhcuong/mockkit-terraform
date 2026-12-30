@@ -141,8 +141,8 @@ class Call:
 
 
 class Layer:
-    def __init__(self, app):
-        self.app = app
+    def __init__(self, app, runner=None):
+        self.app, self.runner = app, runner  # runner: whose rights are checked, see rights.py
 
     def ask_moto(self, environ, body):
         got = {}
@@ -178,6 +178,10 @@ class Layer:
         if not call.known:
             return self.ask_moto(environ, body)
         try:
+            if self.runner:
+                no = self.runner.refuses(call, environ["HTTP_AUTHORIZATION"].split("Credential=")[1].split("/")[0])
+                if no:
+                    raise Refuse(*no)
             for f in BEFORE[key]:
                 f(call)
             if key in INSTEAD:

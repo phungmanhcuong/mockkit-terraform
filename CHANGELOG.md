@@ -9,6 +9,8 @@ First version, taken from [terraform-testing-lab](https://github.com/phungmanhcu
 - **Added**
   - The mock: moto 5.2.7 with rules for 22 services, compared with 159 recorded flows of real AWS.
   - `mockkit-terraform test`, `run`, `serve` and `provider`.
+  - `--runner-policy` and `--runner-boundary`: refuses what the role of a pipeline may not do, and reports it
+    ([guide](docs/pipeline-rights.md)). In Python: `AwsMock(runner_policy=...)` and `rights()`.
   - The pytest fixture `aws_mock`.
   - Documents after the model of mockkit: guides, a reference, a page of all compared operations and refusals, and tests that
     keep them true.

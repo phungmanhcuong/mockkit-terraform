@@ -38,10 +38,22 @@ def terraform_program() -> str:
 class AwsMock:
     """An empty AWS account on this computer. It is gone when it stops."""
 
-    def __init__(self, region: str = "us-east-1", port: int = 0) -> None:
+    def __init__(
+        self, region: str = "us-east-1", port: int = 0, runner_policy: Any = None, runner_boundary: Any = None
+    ) -> None:
+        """runner_policy, runner_boundary: files or policies, one or a list. They limit everything but client()."""
+        from .rights import NotReadable, as_own_account, document
+
         self.region, self.port = region, port
         self._process: subprocess.Popen[bytes] | None = None
         self._log: Any = None
+        several = lambda x: [] if x is None else [document(d) for d in (x if isinstance(x, (list, tuple)) else [x])]
+        first = several(runner_policy)
+        both = as_own_account([*first, *several(runner_boundary)])
+        self._policies, self._boundaries = both[: len(first)], both[len(first) :]
+        if self._boundaries and not self._policies:
+            raise NotReadable("a boundary alone allows nothing: give the policy of the runner too")
+        self._report: Any = None
 
     def start(self) -> AwsMock:
         if not self.port:
@@ -49,11 +61,16 @@ class AwsMock:
                 s.bind(("127.0.0.1", 0))
                 self.port = s.getsockname()[1]
         self._log = tempfile.TemporaryFile("w+")
+        env = {k: v for k, v in os.environ.items() if k != "MOCKKIT_TERRAFORM_RUNNER"}
+        if self._policies:
+            self._report = tempfile.NamedTemporaryFile("r", suffix=".jsonl")
+            runner = {"policies": self._policies, "boundaries": self._boundaries, "report": self._report.name}
+            env["MOCKKIT_TERRAFORM_RUNNER"] = json.dumps(runner)
         self._process = subprocess.Popen(
             [sys.executable, "-m", "mockkit_terraform.server", "-H", "127.0.0.1", "-p", str(self.port)],
             stdout=self._log,
             stderr=subprocess.STDOUT,
-            env={**os.environ, "MOTO_ACCOUNT_ID": ACCOUNT},
+            env={**env, "MOTO_ACCOUNT_ID": ACCOUNT},
         )
         for _ in range(600):
             if self._process.poll() is not None:
@@ -86,6 +103,13 @@ class AwsMock:
         self._log.seek(0)
         return str(self._log.read())
 
+    def rights(self) -> list[list[str | None]]:
+        """What the runner asked for, in order: result, operation, action, resource."""
+        if not self._report:
+            return []
+        self._report.seek(0)
+        return [json.loads(line) for line in self._report]
+
     @property
     def url(self) -> str:
         return f"http://localhost:{self.port}"
@@ -111,14 +135,16 @@ class AwsMock:
         }
 
     def client(self, service: str, region: str | None = None) -> Any:
-        """A boto3 client for the mock."""
+        """A boto3 client for the mock. It may do everything, also when there is a runner_policy."""
         import boto3
+
+        from .rights import ADMIN
 
         return boto3.client(
             service,
             endpoint_url=self.url,
             region_name=region or self.region,
-            aws_access_key_id="fake",
+            aws_access_key_id=ADMIN if self._policies else "fake",
             aws_secret_access_key="fake",
         )
 

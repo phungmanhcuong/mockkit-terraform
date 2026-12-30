@@ -94,7 +94,7 @@ def test_the_reference_names_everything():
         assert re.search(rf"`{name}[`(]", text), name
     for word in re.findall(r"^mockkit-terraform (\w+)", cli.USAGE, re.M):
         assert f"`mockkit-terraform {word}" in text, word
-    for option in set(re.findall(r"--\w+", cli.USAGE)):
+    for option in set(re.findall(r"--[a-z-]+", cli.USAGE)):
         assert f"| `{option}` |" in text, option
     given = {k for k in mock.AwsMock(port=1).env if k.startswith("AWS_")}
     assert given == set(re.findall(r"`(AWS_[A-Z0-9_]+)`", text))

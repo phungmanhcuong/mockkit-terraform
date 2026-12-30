@@ -40,4 +40,7 @@ uv run python tools/measure.py      # only if a rule or a recording changed: abo
 uv run python tools/gen_docs.py
 ```
 
+Two more tools need the network, and are only for the [rights of the pipeline](docs/pipeline-rights.md): `tools/rights_table.py` fetches
+AWS's list of permissions, and `tools/ask_aws.py` asks the policy simulator of a real account. It creates nothing.
+
 `tests/test_docs.py` fails when a generated part is out of date, a link is broken, or a message in a page is not the real one.

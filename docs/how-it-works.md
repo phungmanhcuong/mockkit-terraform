@@ -10,6 +10,7 @@ sequenceDiagram
     participant M as moto
     T->>K: request, as to AWS
     K->>K: which service and operation? (models of botocore)
+    K->>K: with --runner-policy: may the pipeline do this?
     K->>K: rules before: would AWS refuse it?
     alt AWS would refuse it
         K-->>T: the error of AWS

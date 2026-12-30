@@ -11,11 +11,15 @@ import sys
 from pathlib import Path
 
 from .mock import PROVIDER, AwsMock, terraform_program
+from .rights import NotReadable, summary
 
-USAGE = """mockkit-terraform test [--fast] [--region R] [options of terraform test]
-mockkit-terraform run [--region R] -- <any command>
-mockkit-terraform serve [--region R] [--port P]
-mockkit-terraform provider"""
+USAGE = """mockkit-terraform test [--fast] [--region R] [--runner-policy FILE] [options of terraform test]
+mockkit-terraform run [--region R] [--runner-policy FILE] -- <any command>
+mockkit-terraform serve [--region R] [--port P] [--runner-policy FILE]
+mockkit-terraform provider
+
+--runner-policy FILE    may the role of the pipeline do all this? Its policy; more than once for more policies
+--runner-boundary FILE  a permissions boundary or a rule of the organization, which must allow it too"""
 
 
 def count_runs(folder: Path, args: list[str]) -> int:
@@ -56,7 +60,24 @@ def fast(command: list[str], env: dict[str, str], runs: int) -> int:
     return p.wait()
 
 
+def account(options: argparse.Namespace, port: int = 0) -> AwsMock:
+    return AwsMock(options.region, port, options.runner_policy, options.runner_boundary)
+
+
+def report(options: argparse.Namespace, aws: AwsMock, deleted: bool = True) -> None:
+    if options.runner_policy:
+        print("\n" + summary(aws.rights(), deleted), flush=True)
+
+
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return start(argv)
+    except NotReadable as e:
+        print(f"mockkit-terraform: {e}", file=sys.stderr)
+        return 2
+
+
+def start(argv: list[str] | None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if not args or args[0] in ("-h", "--help"):
         print(USAGE)
@@ -67,27 +88,33 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     parser = argparse.ArgumentParser(prog=f"mockkit-terraform {word}", usage=USAGE, allow_abbrev=False)
     parser.add_argument("--region", default="us-east-1")
+    for option in ("--runner-policy", "--runner-boundary"):
+        parser.add_argument(option, action="append", metavar="FILE")
     if word == "test":
         parser.add_argument("--fast", action="store_true")
         known, more = parser.parse_known_args(rest)
         runs = count_runs(Path(), more)
-        with AwsMock(known.region) as aws:
+        with account(known) as aws:
             command = [terraform_program(), "test", *more]
-            if known.fast and runs:
-                return fast(command, aws.env, runs)
-            return subprocess.call(command, env=aws.env)
+            quick = known.fast and runs
+            code = fast(command, aws.env, runs) if quick else subprocess.call(command, env=aws.env)
+            report(known, aws, deleted=not quick or bool(code))
+            return code
     if word == "run":
         mine = rest[: rest.index("--")] if "--" in rest else []
         command = rest[len(mine) + ("--" in rest) :]
         if not command:
             print(USAGE)
             return 2
-        with AwsMock(parser.parse_args(mine).region) as aws:
-            return subprocess.call(command, env=aws.env)
+        o = parser.parse_args(mine)
+        with account(o) as aws:
+            code = subprocess.call(command, env=aws.env)
+            report(o, aws)
+            return code
     if word == "serve":
         parser.add_argument("--port", type=int, default=5000)
         o = parser.parse_args(rest)
-        with AwsMock(o.region, o.port) as aws:
+        with account(o, o.port) as aws:
             print(
                 f"export AWS_ENDPOINT_URL={aws.url} AWS_REGION={o.region} "
                 "AWS_ACCESS_KEY_ID=fake AWS_SECRET_ACCESS_KEY=fake",
@@ -97,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 signal.pause()
             except KeyboardInterrupt:
-                pass
+                report(o, aws)
         return 0
     print(USAGE)
     return 2

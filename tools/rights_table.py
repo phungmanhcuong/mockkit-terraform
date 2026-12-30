@@ -7,10 +7,14 @@ The source is what AWS publishes for programs: https://docs.aws.amazon.com/servi
 
 import csv
 import json
+import pkgutil
 import re
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from importlib import import_module
 from pathlib import Path
+
+from mockkit_terraform import layer, rules
 
 ROOT = Path(__file__).resolve().parent.parent
 TARGET = ROOT / "src/mockkit_terraform/data/rights.json"
@@ -62,7 +66,10 @@ def service(name, page):
 
 def main():
     with (ROOT / "docs/data/operations.csv").open() as f:
-        names = sorted({r["service"] for r in csv.DictReader(f)})
+        names = {r["service"] for r in csv.DictReader(f)}
+    for module in pkgutil.iter_modules(rules.__path__):  # and services that no recording asks for
+        import_module(f"{rules.__name__}.{module.name}")
+    names = sorted(names | {service for kind in (layer.BEFORE, layer.AFTER, layer.INSTEAD) for service, _ in kind})
     pages = {p["service"]: p["url"] for p in read(LIST)}
     with ThreadPoolExecutor(8) as pool:
         got = list(pool.map(lambda n: read(pages[PREFIX.get(n, n)]), names))

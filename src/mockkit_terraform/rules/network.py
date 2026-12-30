@@ -397,7 +397,8 @@ def endpoints(call):
             x["ip"] = call.params.get("IpAddressType") or "ipv4"
         if call.params.get("PolicyDocument"):
             x["own"] = True
-        ready, gone = not inside or since(x["born"]) > WAIT, x.get("deleted")
+        wall = e.get("VpcEndpointType") == "GatewayLoadBalancer"
+        ready, gone = not (inside or wall) or since(x["born"]) > WAIT, x.get("deleted")
         e.setdefault("VpcEndpointType", "Gateway")
         e.update(
             State="deleting" if gone else "available" if ready else "pending",
@@ -421,9 +422,19 @@ def endpoints(call):
                 e["PolicyDocument"] = EASY
             if gone and since(gone) > 1:  # the cards go first
                 e.update(SubnetIds=[], NetworkInterfaceIds=[])
-        if inside or not made:
+        if wall:  # it has a card, but no names, no groups and no policy
+            own = call.state().vpc_end_points[id_]
+            if made:
+                cards_ = [
+                    call.state().create_network_interface(call.state().get_subnet(s), None) for s in own.subnet_ids
+                ]
+                own.network_interface_ids = [c.id for c in cards_]
+            for k in ("PolicyDocument", "RouteTableIds", "Groups", "DnsOptions", "PrivateDnsEnabled", "DnsEntries"):
+                e.pop(k, None)
+            e["NetworkInterfaceIds"] = list(own.network_interface_ids)
+        if inside or wall or not made:
             e["ServiceRegion"] = call.region
-    if made and not inside:  # AWS repeats it for gateways only
+    if made and not inside and not wall:  # AWS repeats it for gateways only
         same_token(call)
 
 
@@ -463,7 +474,10 @@ def names(call, e, word, ready):
 def endpoint_must_exist(call):
     points = call.state().vpc_end_points
     for id_ in [i for i, e in points.items() if e.state == "deleted"]:
-        inside, x = points[id_].vpc_endpoint_type == "Interface", shelf(call, "endpoint").get(id_, {})
+        inside, x = (
+            points[id_].vpc_endpoint_type in ("Interface", "GatewayLoadBalancer"),
+            shelf(call, "endpoint").get(id_, {}),
+        )
         if not inside or since(x.setdefault("deleted", now())) > 2 * WAIT:
             del points[id_]
     for id_ in call.params.get("VpcEndpointIds") or []:
@@ -474,6 +488,11 @@ def endpoint_must_exist(call):
 @after("ec2", "DeleteVpcEndpoints")
 def endpoints_gone(call):
     call.answer["Unsuccessful"] = []
+    for id_ in call.params["VpcEndpointIds"]:
+        e = call.state().vpc_end_points.get(id_)
+        if e is not None and e.vpc_endpoint_type == "GatewayLoadBalancer":
+            for card in e.network_interface_ids:
+                call.state().enis.pop(card, None)
 
 
 # --- flow logs and network cards --------------------------------------------------------------------------------------
@@ -538,6 +557,8 @@ def cards(call):
             c.update(Description=f"VPC Endpoint Interface {e.id}", InterfaceType="vpc_endpoint", Groups=e.groups)
             from .tcp import accepted
 
+            if (e.vpc_endpoint_type or "") == "GatewayLoadBalancer":
+                c.update(InterfaceType="gateway_load_balancer_endpoint", Groups=[], SourceDestCheck=False)
             if accepted(call, e) == "available":
                 attached(call, c)
             else:  # the seller has not said yes

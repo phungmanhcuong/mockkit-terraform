@@ -31,7 +31,7 @@ It is [moto](https://github.com/getmoto/moto) with rules where real AWS answers 
 | 🎯 **Checked against real AWS** | 159 recorded flows with 20,903 requests; at least 99.6% of the compared values are the same ([evidence](docs/evidence.md)) |
 | 🚫 **Refuses what AWS refuses** | Unknown roles, keys that S3 may not use, a wrong container port, and [more](docs/services.md#what-real-aws-refused) |
 | 📬 **Resources that work** | Send a message, store a file, start a workflow, end a server, and look at what happened |
-| 🌐 **Networks and APIs** | Network Firewall, transit gateways, VPN, Route 53, WAF, API Gateway, Cognito and more ([list](docs/networks.md)) |
+| 🌐 **Networks and APIs** | More than 300 Terraform resources: Network Firewall, transit gateways, VPN, Direct Connect, Route 53, WAF, API Gateway, Cognito, GuardDuty ([which, and how sure](docs/networks.md)) |
 | 🔑 **Rights of your pipeline** | Give it the policy of your CI role, and a missing permission fails the test ([guide](docs/pipeline-rights.md)) |
 | 🤫 **Silent mistakes too** | A queue drops messages that its policy does not allow, as on AWS, and no error tells you |
 | ⚡ **Fast end** | `--fast` stops when every `run` has passed: nothing is deleted one by one |
@@ -130,12 +130,13 @@ A rule looks at a request before moto gets it, or corrects the answer after it. 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/scores-dark.svg">
-    <img alt="Bar chart: values that are the same as on real AWS, for moto alone and for mockkit-terraform, on three sets of flows that the mock had never seen" src="docs/assets/scores-light.svg">
+    <img alt="Bar chart: values that are the same as on real AWS, for moto alone and for mockkit-terraform, on four sets of flows that the mock had never seen" src="docs/assets/scores-light.svg">
   </picture>
 </p>
 
 <p align="center"><em>First look: the rules were committed before anybody looked at these recordings, and scored once.
-Since then their differences became rules too. All numbers and the method: <a href="docs/evidence.md">evidence</a>.</em></p>
+Since then their differences became rules too. D are network modules whose rules came from the documentation alone.
+All numbers and the method: <a href="docs/evidence.md">evidence</a>.</em></p>
 
 > [!IMPORTANT]
 > This counts for the [operations in the recordings](docs/services.md): 260 of 22 services. Everything else works as moto does.

@@ -103,8 +103,6 @@ def balancer_ends(call):
     if x is None or not ENDED:
         return
     at, card = ENDED.pop()
-    if x["type"] == "gateway":
-        return
     b, ec2 = call.state().load_balancers[arn], backend("ec2", call.region)
     group = ec2.get_default_security_group(card["VpcId"])
     for s in b.subnets:
@@ -123,7 +121,7 @@ def balancer_ends(call):
         c.update(
             AvailabilityZone=net.availability_zone,
             AvailabilityZoneId=net._availability_zone.zone_id,
-            InterfaceType="network_load_balancer",
+            InterfaceType=x["type"] + "_load_balancer",
             NetworkInterfaceId=ec2_id("eni"),
             Operator={"Managed": False, "HiddenByDefault": False},
             PrivateDnsName=name,

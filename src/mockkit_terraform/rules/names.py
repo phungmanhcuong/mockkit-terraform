@@ -241,6 +241,17 @@ def changed_records(zone, changes):
                 raise Refuse("NoSuchHealthCheck", f"A health check with id {check} does not exist.")
             if old:
                 records.remove(old)
+            values = {v["Value"] for v in r.get("ResourceRecords") or []}
+            if r.get("MultiValueAnswer") and any(
+                (o["Name"], o["Type"]) == (r["Name"], r["Type"])
+                and o.get("MultiValueAnswer")
+                and values & {v["Value"] for v in o.get("ResourceRecords") or []}
+                for o in records
+            ):
+                wrong.append(
+                    f"RRSet with DNS name {r['Name']}, type {r['Type']}, SetIdentifier {r['SetIdentifier']} cannot be "
+                    "created because a multivalue answer rrset exists with the same name, type, and value."
+                )
             records.append(r)
             touched.add(r["Name"])
     wrong += [text for r in records if r["Name"] in touched and (text := alias_problem(zone, records, r))]

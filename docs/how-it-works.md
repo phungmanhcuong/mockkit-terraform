@@ -33,6 +33,9 @@ name. Step Functions is the exception: a workflow waits for its own steps.
 
 A request whose operation is not known, or that has no signature, goes to moto as it is.
 
+If moto does not have the operation either, the answer is `NotInMockkitTerraform`, an error of the request. As an error of the server,
+Terraform would repeat it for minutes. A mistake in a rule is reported the same way, as `MistakeInMockkitTerraform`.
+
 ## Your own login
 
 ```mermaid

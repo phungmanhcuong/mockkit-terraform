@@ -89,12 +89,12 @@ resource "aws_route53_record" "fast" {
 }
 
 resource "aws_route53_record" "many" {
-  for_each                         = toset(["a", "b"])
+  for_each                         = { a = "192.0.2.50", b = "192.0.2.51" }
   zone_id                          = aws_route53_zone.main.zone_id
   name                             = "many"
   type                             = "A"
   ttl                              = var.ttl
-  records                          = ["192.0.2.50"]
+  records                          = [each.value]
   set_identifier                   = each.key
   multivalue_answer_routing_policy = true
 }

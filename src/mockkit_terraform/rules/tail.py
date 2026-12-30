@@ -131,6 +131,8 @@ def mutual(call):
     """moto forgets how the clients of a listener prove who they are."""
     kept = shelf(call, "mutual")
     for l in call.answer["Listeners"]:
+        if l.get("Certificates"):  # only the default one; DescribeListenerCertificates has all
+            l["Certificates"] = l["Certificates"][:1]
         asked = call.params.get("MutualAuthentication")
         if asked:
             if asked.get("TrustStoreArn"):
@@ -282,7 +284,12 @@ def add_address(call):
             "Status": "succeeded",
         }
         ec2.enis.pop(card.id, None)
-    return {"NatGatewayId": g.id, "NatGatewayAddresses": list(more_addresses(call, g.id).values())}
+    new = [x for x in more_addresses(call, g.id).values() if x.get("AllocationId") in call.params["AllocationIds"]]
+    keep = ("AllocationId", "NetworkInterfaceId", "IsPrimary")
+    return {
+        "NatGatewayId": g.id,
+        "NatGatewayAddresses": [{**{k: x[k] for k in keep}, "Status": "associating"} for x in new],
+    }
 
 
 @instead("ec2", "DisassociateNatGatewayAddress")
@@ -597,3 +604,178 @@ def delete_policy(call):
     if gone is None:
         raise Refuse("InvalidPolicyRuleNumber.NotFound", "The policy rule does not exist")  # words not checked
     return {"TransitGatewayPolicyTableEntry": {**gone, "State": "deleted"}}
+
+
+# --- servers that are started one by one (groups of servers: servers.py) ----------------------------------------------
+
+
+def alone(call, id_):
+    i = next((i for i in call.state().all_instances() if i.id == id_), None)
+    return None if i is None or getattr(i, "autoscaling_group", None) else i
+
+
+@after("ec2", "RunInstances")
+def started(call):
+    p, ec2 = call.params, call.state()
+    for i in call.answer["Instances"]:
+        real = alone(call, i["InstanceId"])
+        if real is None:
+            continue
+        shelf(call, "server")[real.id] = {
+            "credits": (p.get("CreditSpecification") or {}).get("CpuCredits"),
+            "metadata": deepcopy(p.get("MetadataOptions") or {}),
+        }
+        for card in real.nics.values():
+            if not card.group_set:  # nobody named a group: the default one of the network
+                card._group_set.append(ec2.get_default_security_group(card.subnet.vpc_id))
+
+
+def metadata(call, i):
+    """Images of Amazon Linux 2023 want IMDSv2, others leave it open."""
+    asked = (shelf(call, "server").get(i["InstanceId"]) or {}).get("metadata") or {}
+    image = next(iter(call.state().describe_images(ami_ids=[i["ImageId"]])), None)
+    new = "al2023" in (getattr(image, "name", None) or "")
+    return {
+        "State": "applied",
+        "HttpTokens": asked.get("HttpTokens") or ("required" if new else "optional"),
+        "HttpPutResponseHopLimit": int(asked.get("HttpPutResponseHopLimit") or (2 if new else 1)),
+        "HttpEndpoint": asked.get("HttpEndpoint") or "enabled",
+        "HttpProtocolIpv6": asked.get("HttpProtocolIpv6") or "disabled",
+        "InstanceMetadataTags": asked.get("InstanceMetadataTags") or "disabled",
+    }
+
+
+@after("ec2", "RunInstances", "DescribeInstances")
+def server(call):
+    first = call.operation == "RunInstances"
+    for r in call.answer.get("Reservations") or [call.answer]:
+        for i in r.get("Instances") or []:
+            real = alone(call, i["InstanceId"])
+            if real is None or i["InstanceId"] not in shelf(call, "server"):
+                continue
+            over = i["State"]["Name"] in ("shutting-down", "terminated")
+            i["MetadataOptions"] = {**metadata(call, i), **({"State": "pending"} if first or over else {})}
+            if i["State"]["Name"] == "terminated":  # its card and its disk are gone
+                i.update(NetworkInterfaces=[], SecurityGroups=[], BlockDeviceMappings=[], PrivateDnsName="")
+                for k in ("SourceDestCheck", "PrivateDnsNameOptions", "SubnetId", "VpcId", "PrivateIpAddress"):
+                    i.pop(k, None)
+            if over and i.get("StateTransitionReason"):
+                i["StateTransitionReason"] = i["StateTransitionReason"].replace("UTC", "GMT")
+            cards = {n.id: n for n in real.nics.values()}
+            for n in i.get("NetworkInterfaces") or []:
+                own = cards.get(n["NetworkInterfaceId"])
+                if own is None:
+                    continue
+                n["Groups"] = [{"GroupId": g.id, "GroupName": g.name} for g in own.group_set]
+                name = private_name(call, n["PrivateIpAddress"])
+                n["PrivateDnsName"] = name
+                for a in n.get("PrivateIpAddresses") or []:
+                    a["PrivateDnsName"] = private_name(call, a["PrivateIpAddress"])
+                if first:
+                    n["Attachment"]["Status"] = "attaching"
+                if n["Attachment"].get("DeviceIndex") in (0, "0"):
+                    i["SecurityGroups"] = deepcopy(n["Groups"])
+            if first:  # what AWS does not know yet
+                i.update(BlockDeviceMappings=[], StateReason={"Code": "pending", "Message": "pending"})
+                i["Operator"] = {"Managed": False}
+                more = ("PlatformDetails", "UsageOperation", "UsageOperationUpdateTime", "NetworkPerformanceOptions")
+                for k in (*more, "SecondaryInterfaces"):
+                    i.pop(k, None)
+
+
+def private_name(call, ip):
+    end = "ec2.internal" if call.region == "us-east-1" else f"{call.region}.compute.internal"
+    return f"ip-{ip.replace('.', '-')}.{end}"
+
+
+@before("ec2", "ModifyInstanceMetadataOptions")
+def change_metadata(call):
+    x = shelf(call, "server").get(call.params["InstanceId"])
+    if x is not None:
+        x["metadata"].update({k: v for k, v in call.params.items() if k.startswith(("Http", "InstanceMetadata"))})
+
+
+@after("ec2", "DescribeInstanceCreditSpecifications")
+def credits_of(call):
+    for c in call.answer["InstanceCreditSpecifications"]:
+        x, i = shelf(call, "server").get(c["InstanceId"]), alone(call, c["InstanceId"])
+        if x is not None and i is not None:
+            c["CpuCredits"] = x["credits"] or ("standard" if i.instance_type.startswith("t2.") else "unlimited")
+
+
+@before("ec2", "ModifyInstanceCreditSpecification")
+def change_credits(call):
+    done = []
+    for s in call.params["InstanceCreditSpecifications"]:
+        if s["InstanceId"] in shelf(call, "server"):
+            shelf(call, "server")[s["InstanceId"]]["credits"] = s["CpuCredits"]
+            done.append({"InstanceId": s["InstanceId"]})
+    raise Ready({"SuccessfulInstanceCreditSpecifications": done, "UnsuccessfulInstanceCreditSpecifications": []})
+
+
+@after("ec2", "DescribeNetworkInterfaces")
+def card_of_server(call):
+    """The card that came with a server goes with it, and shows the public address of that server."""
+    ec2 = call.state()
+    first = {n.id: i.id for i in ec2.all_instances() for k, n in i.nics.items() if int(k) == 0}
+    links = {}
+    for a in ec2.addresses:
+        if a.association_id and (a.eni or a.instance):
+            links[a.eni.id if a.eni else a.instance.nics[0].id] = a
+    for c in call.answer["NetworkInterfaces"]:
+        id_ = first.get(c["NetworkInterfaceId"])
+        if id_ is None or id_ not in shelf(call, "server"):
+            continue
+        c["Description"] = "" if c.get("Description") == "Primary network interface" else c.get("Description", "")
+        c.pop("RequesterId", None)
+        c["Attachment"]["DeleteOnTermination"] = True
+        a = links.get(c["NetworkInterfaceId"])
+        if a is None:
+            continue
+        end = "compute-1" if call.region == "us-east-1" else f"{call.region}.compute"
+        vpc = ec2.vpcs.get(c["VpcId"])
+        named = str(getattr(vpc, "enable_dns_hostnames", "false")).lower() == "true"
+        name = f"ec2-{a.public_ip.replace('.', '-')}.{end}.amazonaws.com" if named else ""
+        link = {
+            "AllocationId": a.allocation_id,
+            "AssociationId": a.association_id,
+            "IpOwnerId": ACCOUNT,
+            "PublicDnsName": name,
+            "PublicIp": a.public_ip,
+        }
+        c.update(Association=link, PublicDnsName=name)
+        if name:
+            c["PublicIpDnsNameOptions"] = {"DnsHostnameType": "public-ipv4-dns-name", "PublicIpv4DnsName": name}
+        for x in c["PrivateIpAddresses"][:1]:
+            x["Association"] = dict(link)
+
+
+@after("ec2", "ModifyManagedPrefixList")
+def version_later(call):
+    """The answer still shows the old version, and no tags."""
+    if call.params.get("CurrentVersion"):
+        call.answer["PrefixList"]["Version"] = int(call.params["CurrentVersion"])
+    call.answer["PrefixList"].pop("Tags", None)
+
+
+@after("ec2", "DescribeNetworkAcls")
+def every_message(call):
+    """Rules for ICMP always say which messages, -1 for all."""
+    for acl in call.answer["NetworkAcls"]:
+        for e in acl["Entries"]:
+            if str(e.get("Protocol")) in ("1", "58") and not e.get("IcmpTypeCode"):
+                e["IcmpTypeCode"] = {"Code": -1, "Type": -1}
+
+
+@after("ec2", "AuthorizeSecurityGroupIngress", "AuthorizeSecurityGroupEgress")
+def no_empty_tags(call):
+    for r in call.answer.get("SecurityGroupRules") or []:
+        if not r.get("Tags"):
+            r.pop("Tags", None)
+
+
+@after("ec2", "AssociateVpcCidrBlock")
+def block_comes_later(call):
+    link = call.answer.get("Ipv6CidrBlockAssociation") or {}
+    if not link.get("Ipv6CidrBlock"):
+        link.pop("Ipv6CidrBlock", None)

@@ -30,7 +30,8 @@ The verdict of the tests, passed or failed, was the same on both sides for all 1
 both. With moto alone it was 147.
 
 > [!NOTE]
-> The held-back flows are variations of 16 modules: new, but not strangers. A module of a very different kind may score lower.
+> Held back A, B and C are variations of 16 modules: new, but not strangers. Held back D shows what happens to strangers: network modules
+> whose rules were written from the documentation alone. **The first look is lower, 91.2%.**
 > By service: [which AWS services were compared](services.md).
 
 ## Rights of the pipeline
@@ -59,14 +60,16 @@ place was seen only for the mistakes of that pipeline.
 
 ## What was recorded
 
-The flows are the tests of [terraform-testing-lab](https://github.com/phungmanhcuong/terraform-testing-lab): 16 modules, and
-the same modules with one mistake each. Terraform and small probes created and used real resources through a recorder, and
+The flows are the tests of [terraform-testing-lab](https://github.com/phungmanhcuong/terraform-testing-lab): 16 modules, the same modules
+with one mistake each, and modules for networks, APIs and sign-in. Terraform and small probes created and used real resources through a recorder, and
 deleted them after. How to record again is described [there](https://github.com/phungmanhcuong/terraform-testing-lab/tree/main/fidelity).
 
 | Set | Used for |
 |---|---|
 | Good modules, mistakes that AWS refused | Writing the rules |
+| Network services | Writing the rules for networks, APIs and sign-in |
 | Held back A, B, C | The first look. Chosen by a fixed rule: odd and even numbers of the mistakes |
+| Held back D | The first look at network modules that were written from the documentation. Five of them were corrected and recorded once more; the new recordings are in the set "network services" |
 
 ## What is compared
 

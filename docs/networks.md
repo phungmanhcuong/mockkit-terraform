@@ -12,6 +12,11 @@ flowchart LR
 - **Tried with Terraform only:** real Terraform creates, changes and deletes it on the mock. The details of the answers come from
   AWS's documentation, so a mistake that AWS refuses may pass here.
 
+> [!IMPORTANT]
+> How good is "from the documentation"? Ten such modules ran on real AWS afterwards. At the first look, **91.2%** of the values were
+> the same (from 73% for transit gateways to 100% for Route 53), and AWS refused things that the mock had accepted. These differences are
+> rules now, but expect the same for what is still in the right column.
+
 ## Resources
 
 The names are those of the provider, without `aws_`.
@@ -45,8 +50,17 @@ The modules behind this table are in [`tests/modules`](../tests/modules). [test_
 | DNS over a peering, but the network has no DNS host names | `Public Hostnames are disabled for: vpc-...` |
 | A copy of traffic to a network card without a server | `must be attached to a supported instance` |
 | A private pool in the free tier of IPAM | `You cannot create a pool in a private scope` |
+| Two transit gateways in one region are peered, and the attachment of the asking side is accepted. The other side has an ID of its own | `Cannot accept tgw-attach-... as the source of the peering request` |
+| An own default route table for a transit gateway that was made without one | `disable DefaultRouteTableAssociation conflicts with ...` |
+| An endpoint in another zone than the gateway load balancer behind it | `does not support the availability zone of the subnet` |
+| A fixed answer of VPC Lattice with another status than 404 or 500 | `Provided status code is not supported` |
+| An HTTP/2 target group in an HTTP listener of VPC Lattice | `can only be used in an HTTPS listener` |
+| A health check for a private or reserved address | `IPv4 address 192.0.2.1 is forbidden` |
+| Two multivalue records with the same name and the same address | `a multivalue answer rrset exists with the same name, type, and value` |
+| A bucket with logs of WAF or VPC Lattice is deleted without `force_destroy` | `The bucket you tried to delete is not empty` |
 
-All three were found by real AWS in the modules of this page.
+All of them were found by real AWS in the modules of this page. The last one is easy to miss: AWS makes an empty folder in the bucket when
+logging is switched on, so the bucket is not empty even if no log ever arrives.
 
 ## Good to know
 
@@ -60,5 +74,13 @@ All three were found by real AWS in the modules of this page.
 
 ## Not here
 
-Direct Connect, Cloud WAN and Network Manager, Outposts and local gateways, Wavelength, Firewall Manager, Shield, domain
-registration, and your own address ranges (BYOIP). Some of them work in part, as moto does.
+Outposts and local gateways, Wavelength, WAF Classic, App Mesh, domain registration, and your own address ranges (BYOIP). Some of them
+work in part, as moto does.
+
+Works, but with less behind it:
+
+- **Direct Connect:** a line can be used at once, while AWS needs days.
+- **Firewall Manager:** policies are kept, but not carried out in your networks.
+- **GuardDuty, Shield and the network monitors** never find anything.
+- **An API of API Gateway** cannot be called at its address.
+- **CloudFormation:** zones and other things of these services that a stack makes are not shown by their own APIs.

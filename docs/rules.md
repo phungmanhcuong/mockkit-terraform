@@ -38,6 +38,16 @@ def pattern(call):
 | `raise Refuse(code, message, status)` | The error that the program gets |
 | `raise Ready(answer)` | The complete answer already, from a `@before` rule |
 
+## Things that moto does not have
+
+For a whole service that moto lacks, a rule keeps the things itself:
+
+| Helper | For |
+|---|---|
+| `shelf(call, "name")` in [`shelves.py`](../src/mockkit_terraform/shelves.py) | A dictionary for this service and region. It is empty when the mock starts, and `/moto-api/reset` does not empty it |
+| `Kind(...)` in [`things.py`](../src/mockkit_terraform/things.py) | One kind of thing in EC2: makes its ID, says `pending` and then `available`, finds it by filters and tags, and lets a deleted one be seen for some seconds |
+| [`tests/modules`](../tests/modules) | A module for each new resource. [test_modules.py](../tests/test_modules.py) lets Terraform create, change and delete it |
+
 ## What a new rule needs
 
 1. **An answer of real AWS,** with its exact words. If there is only the documentation, say so in the rule.

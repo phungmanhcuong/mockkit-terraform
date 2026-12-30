@@ -19,6 +19,7 @@ NAMES = {
     "held-back-a": "Held back A",
     "held-back-b": "Held back B",
     "held-back-c": "Held back C",
+    "held-back-d": "Held back D",
 }
 # the colors of mockkit
 PALETTES = {
@@ -168,7 +169,10 @@ GROUPS = {  # how the page about networks sorts the resources of Terraform: titl
         "ec2_subnet",
         "ec2_network_insights",
         "ec2_traffic_mirror",
+        "ec2_instance_connect",
     ),
+    "Direct Connect": ("dx_",),
+    "Network Manager, Cloud WAN": ("networkmanager_",),
     "Transit gateways": ("ec2_transit_gateway",),
     "VPN": ("vpn_", "customer_gateway", "ec2_client_vpn"),
     "Verified Access": ("verifiedaccess_",),
@@ -182,6 +186,9 @@ GROUPS = {  # how the page about networks sorts the resources of Terraform: titl
     "API Gateway, HTTP and WebSocket": ("apigatewayv2_",),
     "Cognito": ("cognito_",),
     "GuardDuty": ("guardduty_",),
+    "Shield, Firewall Manager": ("shield_", "fms_"),
+    "Route 53 Profiles, Recovery Controller": ("route53profiles_", "route53recovery"),
+    "Network monitors": ("networkmonitor_", "networkflowmonitor_", "internetmonitor_"),
 }
 
 
@@ -195,7 +202,7 @@ def resources() -> str:
     compared, tried = set(), set()
     for main in sorted((ROOT / "tests/modules").glob("*/main.tf")):
         found = set(re.findall(r'^resource "aws_(\w+)"', main.read_text(), re.M))
-        real = (ROOT / f"tests/recordings/network/{main.parent.name}-0-good.jsonl.gz").exists()
+        real = any((ROOT / "tests/recordings").glob(f"*/{main.parent.name}-0-good.jsonl.gz"))
         (compared if real else tried).update(found)
     out = ["| | Compared with real AWS | Tried with Terraform only |", "|---|---|---|"]
     for title in GROUPS:

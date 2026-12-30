@@ -22,7 +22,14 @@ checked against the policy of your pipeline: [how, and what stays open](pipeline
 
 ## Services
 
-Only the [operations in the recordings](services.md) were compared with AWS. Everything else is plain moto.
+Only the [operations in the recordings](services.md) were compared with AWS. The rest is of two kinds:
+
+| | Where the answers come from |
+|---|---|
+| Networks, APIs and sign-in: [the right column of this table](networks.md#resources) | AWS's documentation. At the first look 91.2% of such values were the same as on AWS |
+| Everything else | Plain moto |
+
+An operation that neither has is refused at once with `NotInMockkitTerraform`.
 
 **A rule covers what was recorded, not all of its kin.** Known example: an Auto Scaling group with ARM servers and an Intel
 image is refused, a single `aws_instance` with the same mistake is not, because it was never recorded.

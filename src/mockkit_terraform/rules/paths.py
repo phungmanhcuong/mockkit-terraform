@@ -448,6 +448,9 @@ CARD = Kind(
 @instead("ec2", "CreateNetworkInterfacePermission")
 def allow_card(call):
     p = call.params
+    if p.get("AwsAccountId") not in (None, ACCOUNT):  # AWS must allow the other account first, on request
+        text = f"The account {p['AwsAccountId']} is not permitted to receive cross account permissions."
+        raise Refuse("OperationNotPermitted", text)
     x = CARD.make(
         call,
         **pick(p, "NetworkInterfaceId", "AwsAccountId", "AwsService", "Permission"),

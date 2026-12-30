@@ -18,7 +18,15 @@ sys.path.insert(0, str(ROOT / "tests"))
 import replay
 import score
 
-SETS = {"seen": "", "refused": "", "network": "", "held-back-a": "98.8", "held-back-b": "98.5", "held-back-c": "98.2"}
+SETS = {
+    "seen": "",
+    "refused": "",
+    "network": "",
+    "held-back-a": "98.8",
+    "held-back-b": "98.5",
+    "held-back-c": "98.2",
+    "held-back-d": "91.2",
+}
 
 
 def percent(rows):

@@ -16,7 +16,7 @@ import pytest
 from mockkit_terraform import mock
 
 MODULES = sorted(p.parent for p in (Path(__file__).parent / "modules").glob("*/main.tf"))
-SLOW = {"laptops"}  # the AWS provider sleeps for 4 minutes and more, whatever AWS answers. MOCKKIT_SLOW=1 runs them too
+SLOW = {"laptops", "cloud-wan"}  # the AWS provider sleeps for 4 minutes and more, whatever AWS answers. MOCKKIT_SLOW=1 runs them too
 
 try:
     mock.terraform_program()

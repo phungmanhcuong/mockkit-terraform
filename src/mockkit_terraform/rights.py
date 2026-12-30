@@ -21,7 +21,12 @@ from .people import ME, decide, fits, listed, role
 ADMIN = "admin"  # the access key of whoever prepares things that the pipeline does not make
 WORKFLOW = "ak"  # moto's own key for the steps of a workflow: they run with the role of the workflow
 OPEN = {("sts", "GetCallerIdentity"), ("sts", "GetSessionToken")}  # AWS allows these to everybody
-ONE_PLACE = {"cloudfront", "iam"}  # services without regions: for AWS their requests go to us-east-1
+ONE_PLACE = {
+    "cloudfront",
+    "globalaccelerator",
+    "iam",
+    "route53",
+}  # services without regions: for AWS their requests go to us-east-1
 SETTINGS = "MOCKKIT_TERRAFORM_RUNNER"
 YES, MAYBE, NO = 2, 1, 0
 
@@ -42,8 +47,35 @@ IDS = {
     "vol": "volume",
     "vpc": "vpc",
     "vpce": "vpc-endpoint",
+    "cgw": "customer-gateway",
+    "cvpn-endpoint": "client-vpn-endpoint",
+    "dopt": "dhcp-options",
+    "eigw": "egress-only-internet-gateway",
+    "fl": "vpc-flow-log",
+    "ipam": "ipam",
+    "ipam-pool": "ipam-pool",
+    "ipam-scope": "ipam-scope",
+    "ipam-res-disco": "ipam-resource-discovery",
+    "nia": "network-insights-analysis",
+    "nip": "network-insights-path",
+    "pcx": "vpc-peering-connection",
+    "pl": "prefix-list",
+    "tgw": "transit-gateway",
+    "tgw-attach": "transit-gateway-attachment",
+    "tgw-rtb": "transit-gateway-route-table",
+    "tmf": "traffic-mirror-filter",
+    "tmfr": "traffic-mirror-filter-rule",
+    "tms": "traffic-mirror-session",
+    "tmt": "traffic-mirror-target",
+    "vgw": "vpn-gateway",
+    "vpce-svc": "vpc-endpoint-service",
+    "vpn": "vpn-connection",
 }
-WORDS = {"elastic-ip": "address"}  # operations that call a resource by another name
+WORDS = {
+    "elastic-ip": "address",
+    "transit-gateway-attachment": "attachment",
+    "vpc-flow-log": "flowlog",
+}  # operations that call a resource by another name
 # The name in an ARN: how the requests call it
 NAMES = {
     "BucketName": ["Bucket"],
@@ -67,6 +99,9 @@ NAMES = {
     "StateMachineName": ["name"],
     "ActivityName": ["name"],
     "AlarmName": ["AlarmName", "AlarmNames"],
+    "Id": ["Id", "HostedZoneId", "HealthCheckId"],
+    "NamespaceId": ["NamespaceId", "Id"],
+    "ServiceId": ["ServiceId", "serviceIdentifier", "Id"],
 }
 # Extra permissions that a request needs only when it asks for something special: header or parameter
 ONLY_WITH = {
@@ -276,8 +311,32 @@ def from_state(call: Any, service: str) -> list[str]:
     return []
 
 
+def by_kind(kind: str) -> list[str]:
+    """Many services call the ID of a rule-group RuleGroupId or ruleGroupIdentifier."""
+    word = "".join(w[:1].upper() + w[1:] for w in re.split(r"[-/ ]", kind))
+    return [word + "Id", word + "Identifier"]
+
+
+def firewall_group(call: Any) -> list[str]:
+    """Network Firewall: what is created has only a name, and its kind stands in the operation."""
+    p = call.params
+    words = {
+        "CreateRuleGroup": ("stateless" if p.get("Type") == "STATELESS" else "stateful") + "-rulegroup",
+        "CreateFirewallPolicy": "firewall-policy",
+        "CreateFirewall": "firewall",
+        "CreateTLSInspectionConfiguration": "tls-configuration",
+    }
+    name = next((v for k, v in p.items() if k.endswith("Name")), None)
+    if call.operation not in words or not name:
+        return []
+    return [f"arn:aws:network-firewall:{call.region}:{ME.split(':')[4]}:{words[call.operation]}/{name}"]
+
+
 def resources(call: Any, service: str, action: str) -> tuple[list[str], list[str]]:
     """(the ARNs that the request is about, those of them that it creates)."""
+    if service in ("apigateway", "apigatewayv2"):  # the permission is the method, on the path
+        path = call.path.partition("?")[0].removeprefix("/v2")
+        return [f"arn:aws:apigateway:{call.region}::{path}"], []
     known, texts = table()[service], pairs(call.params)
     kinds = known["actions"].get(action.split(":")[1], [])
     account = ME.split(":")[4]
@@ -285,19 +344,24 @@ def resources(call: Any, service: str, action: str) -> tuple[list[str], list[str
         given = [v for _, v in texts if re.fullmatch(r"arn:aws:iam::\w+:[\w-]+/.+", v)]
         own = [a for a in given if a.split(":")[5].split("/")[0] in kinds]
         return own or [a for k in kinds for a in with_path(call, k)] or ([ME] if kinds == ["user"] else []), []
-    found = set(from_state(call, service))
+    made_here = firewall_group(call) if service == "network-firewall" else []
+    found = set(from_state(call, service)) | set(made_here)
     if service == "kms" and "key" in kinds and call.operation != "CreateKey":
         return sorted(found), []
     if service == "sns":  # a subscription belongs to its topic
         texts = [(k, v.rsplit(":", 1)[0] if k == "SubscriptionArn" and v.count(":") == 6 else v) for k, v in texts]
     if service == "ec2":
         for _, v in texts:
-            m = re.fullmatch(r"([a-z]+)-[0-9a-f]{8,}", v)
+            m = re.fullmatch(r"([a-z]+(?:-[a-z]+)*)-[0-9a-f]{8,}", v)
             if m and IDS.get(m[1]) in kinds:
-                found.add(f"arn:aws:ec2:{call.region}:{'' if m[1] == 'ami' else account}:{IDS[m[1]]}/{v}")
+                where = "" if m[1].startswith("ipam") else call.region
+                found.add(f"arn:aws:ec2:{where}:{'' if m[1] == 'ami' else account}:{IDS[m[1]]}/{v}")
     new, create = set(), re.match(r"(Create|Allocate|Run|Register|Request|Import|Put)", call.operation)
     region = {"Partition": "aws", "Region": call.region, "Account": account}
     balancer = {"network": "net", "gateway": "gwy"}.get(call.params.get("Type", ""), "app")
+    called = lambda kind: WORDS.get(kind) or re.sub(r"\W", "", kind.split("/")[0]).lower().rstrip("s")
+    weight = lambda kind: 99 if kind in WORDS else len(called(kind))
+    longest = max((weight(k) for k in kinds if called(k) in call.operation.lower()), default=0)
     for kind in kinds:
         if service == "elbv2" and "/" not in kind and kind != "targetgroup":
             continue  # the load balancers of the older kind
@@ -307,8 +371,10 @@ def resources(call: Any, service: str, action: str) -> tuple[list[str], list[str
             if same or service == "ec2" and found and not create:
                 found |= same
                 continue
-            word = WORDS.get(kind) or re.sub(r"\W", "", kind.split("/")[0]).lower().rstrip("s")
+            word = called(kind)
             made = bool(create) and word in call.operation.lower()
+            if weight(kind) < longest and kind != "volume":  # a route table of a transit gateway is no route table
+                made = False
             if service == "ec2" and not made:
                 continue
             if made and service == "elbv2" and "/" in kind and kind.split("/")[1] != balancer:
@@ -320,7 +386,8 @@ def resources(call: Any, service: str, action: str) -> tuple[list[str], list[str
             text, named = form, made
             for hole in re.findall(r"\$\{(\w+)\}", form):
                 value = region.get(hole)
-                for name in [*NAMES.get(hole, []), hole] if value is None else []:
+                more = by_kind(kind) if hole in ("Id", "ResourceId") or hole.endswith("Id") else []
+                for name in [*NAMES.get(hole, []), hole, *more] if value is None else []:
                     value = value or next((short(hole, v) for k, v in texts if k.lower() == name.lower()), None)
                 if value is None and not made:
                     named = False
@@ -335,6 +402,16 @@ def resources(call: Any, service: str, action: str) -> tuple[list[str], list[str
         return [], [v.replace(":loadbalancer/", ":listener/") + "/*" for v in balancers]
     if call.operation.startswith("AuthorizeSecurityGroup") and action.endswith("CreateTags"):
         return [], [f"arn:aws:ec2:{call.region}:{account}:security-group-rule/*"]
+    if service == "route53" and call.params.get("ResourceType") and call.params.get("ResourceId"):
+        return [f"arn:aws:route53:::{call.params['ResourceType']}/{call.params['ResourceId']}"], []
+    if made_here and TAGGING.search(action):
+        return [], made_here
+    if service == "wafv2":  # a scope, and names in small letters
+        found = {
+            re.sub(r":(REGIONAL|CLOUDFRONT)/", lambda m: f":{'regional' if m[1][0] == 'R' else 'global'}/", a)
+            for a in found
+        }
+        new = {a for a in found if a.endswith("/*")}
     return sorted(found), sorted(new)
 
 
@@ -355,9 +432,13 @@ def passed(call: Any) -> list[str]:
 def needs(call: Any) -> list[tuple[str, str | None, dict[str, Any]]] | None:
     """[(action, resource or None if unknown, facts for conditions)]. None: nothing is known about the operation."""
     entry = table().get(call.service, {}).get("operations", {}).get(call.operation)
-    if not entry or not entry[0]:
+    if not entry:
         return None
     first, others = entry
+    if call.service in ("apigateway", "apigatewayv2"):
+        first, others = "apigateway:" + call.method, {a: s for a, s in others.items() if a == "iam:PassRole"}
+    if not first:
+        return None
     account = ME.split(":")[4]
     wanted = tags(call.params)
     context: dict[str, Any] = {

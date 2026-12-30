@@ -37,14 +37,31 @@ ID = re.compile(
   |(?P<lb>(?<=-)\d{8,10}(?=\.[a-z0-9-]+\.elb\.))
   |(?P<ipname>\bip-\d{1,3}-\d{1,3}-\d{1,3}-\d{1,3}\b)
   |(?P<serial>\b(?:[0-9a-f]{2}:){14,19}[0-9a-f]{2}\b)
+  |(?P<ipam>\bipam-pool-(?:cidr|alloc)-[0-9a-f]{33}\b)
+  |(?P<world>(?<=/listener/)[0-9a-f]{8}\b|(?<=/endpoint-group/)[0-9a-f]{12}\b)
+  |(?P<tunnel>\b169\.254\.\d{1,3}\.\d{1,3}/30)
+  |(?P<shared>(?<=<pre_shared_key>)[\w.]+)
+  |(?P<dnszone>\bZ[A-Z0-9]{12,31}\b)
+  |(?P<dnschange>\bC[A-Z0-9]{12,31}\b)
+  |(?P<nameserver>\bns-\d{1,4}\.awsdns-\d\d(?=\.))
+  |(?P<job>\b[a-z0-9]{32}-[a-z0-9]{8}\b)
+  |(?P<map>\b(?:ns|srv)-[a-z0-9]{16}\b)
+  |(?P<trace>\b1-[0-9a-f]{8}-[0-9a-f]{24}\b)
+  |(?P<six>\b2600:1f[0-9a-f]{2}:[0-9a-f]{1,4}:[0-9a-f]{2})(?=[0-9a-f]{2}::/)
+  |(?P<point>(?<=vpce-[0-9a-f]{17}-)[a-z0-9]{8}\b)
+  |(?P<pool>\b[a-z]{2}(?:-[a-z]+)+-\d_[A-Za-z0-9]{9}\b)
+  |(?P<client>\b(?=[a-z]*\d)[a-z0-9]{26}\b)
+  |(?P<stamp>\b20\d{12}\b)
   |(?P<ip>\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b(?!/))""",
     re.X,
 )
 # Fields whose text means nothing to a program: only "is there, and has the same type" is compared.
+API_ID = re.compile(r"[a-z0-9]{6,10}")  # the ids of API Gateway have no mark of their own
 OPAQUE = {
     "currentServiceDeployment",
     "Signature",
     "RequesterId",
+    "PreSharedKey",
     "ReceiptHandle",
     "NextToken",
     "nextToken",
@@ -183,6 +200,21 @@ class Replay:
             return "same form"
         if isinstance(real, bool) or isinstance(sim, bool):
             return "different"
+        if isinstance(real, str) and isinstance(sim, str):
+            if (
+                service == "apigateway"
+                and API_ID.fullmatch(real)
+                and re.search(r"(^id|Id|cacheNamespace)$", str(field))
+            ):
+                known = self.ids.get(real, sim) == sim and self.back.get(sim, real) == real
+                if not (known and API_ID.fullmatch(sim) and len(sim) == len(real)):
+                    return "different"
+                self.ids[real], self.back[sim] = sim, real
+                return "same form"
+            if service == "apigateway" and field == "value" and real.startswith("removed0"):  # the secret of a key
+                return "same form" if len(sim) == len(real) else "different"
+            if self.put(real) == sim:
+                return "same form"
         if (
             isinstance(real, datetime.datetime)
             or TIME.search(str(field))
@@ -220,7 +252,7 @@ class Replay:
         if ID.sub(self.form, real) != ID.sub(self.form, sim):
             return "different"
         for a, b in zip(ID.finditer(real), ID.finditer(sim), strict=False):
-            if a.lastgroup in ("time", "date"):
+            if a.lastgroup in ("time", "date", "shared"):  # keys are replaced in the recordings
                 continue
             a, b = a.group(), b.group()
             if not self.sure and a not in self.ids and b not in self.back:

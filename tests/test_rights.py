@@ -89,7 +89,10 @@ def test_what_is_not_known_is_not_sure():
 def test_every_compared_operation_has_its_permission():
     with (HERE.parent / "docs/data/operations.csv").open() as f:
         for r in csv.DictReader(f):
-            assert rights.table()[r["service"]]["operations"][r["operation"]][0], r
+            first, others = rights.table()[r["service"]]["operations"][r["operation"]]
+            assert first or r["service"].startswith("apigateway") and others, (
+                r
+            )  # there it is the method: apigateway:POST
 
 
 def test_requests_and_what_they_need():

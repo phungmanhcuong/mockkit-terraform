@@ -27,12 +27,13 @@ def rest_rules(m):
     for name in m.operation_names:
         http = m.operation_model(name).http
         uri, _, query = http["requestUri"].partition("?")
+        uri = uri.rstrip("/")  # some programs leave it out
         rule = "".join(
             re.escape(p)
             if not p.startswith("{")
-            else f"(?P<{p.strip('{}+')}>.+)"
+            else f"(?P<{p.strip('{}+').replace('-', '_')}>.+)"
             if p.endswith("+}")
-            else f"(?P<{p.strip('{}')}>[^/]+)"
+            else f"(?P<{p.strip('{}').replace('-', '_')}>[^/]+)"
             for p in re.split(r"(\{[^}]+\})", uri)
         )
         shape = m.operation_model(
@@ -62,6 +63,8 @@ def rest_rules(m):
 
 def identify(service, method, path, headers, body):
     """(service model, operation name, values from the path). headers in small letters."""
+    if service == "apigateway" and path.startswith("/v2/"):  # HTTP and WebSocket APIs sign with the name of REST APIs
+        service = "apigatewayv2"
     m = service_model(service, path.startswith("/v20180820/"))
     if "x-amz-target" in headers:
         return m, headers["x-amz-target"].split(".")[-1], {}
@@ -94,10 +97,13 @@ def identify(service, method, path, headers, body):
 
 
 def protocol(m, path, headers):
-    if m.service_name == "cloudwatch":
-        return (
-            "smithy-rpc-v2-cbor" if path.startswith("/service/") else "json" if "x-amz-target" in headers else "query"
-        )
+    """Some services speak two or three: Terraform takes the first, boto3 often another."""
+    spoken = m.metadata.get("protocols") or [m.metadata["protocol"]]
+    if "smithy-rpc-v2-cbor" in spoken:
+        if path.startswith("/service/"):
+            return "smithy-rpc-v2-cbor"
+        others = [p for p in spoken if p != "smithy-rpc-v2-cbor"]
+        return "json" if "x-amz-target" in headers and "json" in others else others[-1]
     return m.metadata["protocol"]
 
 

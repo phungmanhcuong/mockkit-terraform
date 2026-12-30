@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TARGET = ROOT / "src/mockkit_terraform/data/rights.json"
 LIST = "https://servicereference.us-east-1.amazonaws.com/v1/service-list.json"
-PREFIX = {"elbv2": "elasticloadbalancing", "stepfunctions": "states", "s3control": "s3"}
+PREFIX = {"apigatewayv2": "apigateway", "elbv2": "elasticloadbalancing", "stepfunctions": "states", "s3control": "s3"}
 # The action has another name than the operation, and AWS lists more than one
 FIRST = {
     ("cloudfront", "CreateDistributionWithTags"): "cloudfront:CreateDistribution",

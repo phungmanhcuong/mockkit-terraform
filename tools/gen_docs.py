@@ -15,6 +15,7 @@ DOCS = ROOT / "docs"
 NAMES = {
     "seen": "Good modules",
     "refused": "Mistakes that AWS refused",
+    "network": "Network services",
     "held-back-a": "Held back A",
     "held-back-b": "Held back B",
     "held-back-c": "Held back C",
@@ -148,11 +149,75 @@ def services() -> str:
     return "\n".join(out) + "\n"
 
 
+GROUPS = {  # how the page about networks sorts the resources of Terraform: title, beginning of the names
+    "Network Firewall": ("networkfirewall_",),
+    "Networks, gateways, endpoints": (
+        "vpc",
+        "subnet",
+        "internet_gateway",
+        "egress_only",
+        "nat_gateway",
+        "eip",
+        "route",
+        "network_",
+        "default_",
+        "main_route",
+        "flow_log",
+        "security_group",
+        "ec2_managed_prefix_list",
+        "ec2_subnet",
+        "ec2_network_insights",
+        "ec2_traffic_mirror",
+    ),
+    "Transit gateways": ("ec2_transit_gateway",),
+    "VPN": ("vpn_", "customer_gateway", "ec2_client_vpn"),
+    "Verified Access": ("verifiedaccess_",),
+    "Load balancers": ("lb",),
+    "Route 53, Resolver, DNS firewall": ("route53_",),
+    "Cloud Map": ("service_discovery_",),
+    "WAF": ("wafv2_",),
+    "VPC Lattice": ("vpclattice_",),
+    "Global Accelerator": ("globalaccelerator_",),
+    "API Gateway, REST": ("api_gateway_",),
+    "API Gateway, HTTP and WebSocket": ("apigatewayv2_",),
+    "Cognito": ("cognito_",),
+    "GuardDuty": ("guardduty_",),
+}
+
+
+def group_of(resource: str) -> str | None:
+    fits = [(len(b), title) for title, beginnings in GROUPS.items() for b in beginnings if resource.startswith(b)]
+    return max(fits)[1] if fits else None
+
+
+def resources() -> str:
+    """Every resource in tests/modules, and whether a recording of real AWS stands behind it."""
+    compared, tried = set(), set()
+    for main in sorted((ROOT / "tests/modules").glob("*/main.tf")):
+        found = set(re.findall(r'^resource "aws_(\w+)"', main.read_text(), re.M))
+        real = (ROOT / f"tests/recordings/network/{main.parent.name}-0-good.jsonl.gz").exists()
+        (compared if real else tried).update(found)
+    out = ["| | Compared with real AWS | Tried with Terraform only |", "|---|---|---|"]
+    for title in GROUPS:
+        cells = [
+            ", ".join(f"`{r}`" for r in sorted(names) if group_of(r) == title) or "-"
+            for names in (compared, tried - compared)
+        ]
+        out.append(f"| **{title}** | {cells[0]} | {cells[1]} |")
+    return "\n".join(out)
+
+
 def filled(page: Path) -> str:
     """The page with its marked blocks: tables from data, and code from the files it shows."""
     text = page.read_text()
     text = re.sub(
         r"(<!-- generated: scores -->\n).*?(<!-- end -->)", lambda m: m[1] + scores() + "\n" + m[2], text, flags=re.S
+    )
+    text = re.sub(
+        r"(<!-- generated: resources -->\n).*?(<!-- end -->)",
+        lambda m: m[1] + resources() + "\n" + m[2],
+        text,
+        flags=re.S,
     )
 
     def code(m: re.Match[str]) -> str:

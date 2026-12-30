@@ -140,6 +140,14 @@ class Call:
         return status or out["status_code"], dict(out["headers"]), body
 
 
+def no_such_service(call):
+    try:
+        get_backend(call.service)
+        return False
+    except Exception:
+        return True
+
+
 class Layer:
     def __init__(self, app, runner=None):
         self.app, self.runner = app, runner  # runner: whose rights are checked, see rights.py
@@ -172,6 +180,27 @@ class Layer:
         start_response(f"{status} -", [*((k, str(v)) for k, v in headers.items()), ("Content-Length", size)])
         return [b"" if environ["REQUEST_METHOD"] == "HEAD" else data]
 
+    def ask_moto_or_say(self, environ, call):
+        """An operation that moto does not have: say so at once. Terraform would repeat an error of the server for minutes."""
+        try:
+            status, headers, data = self.ask_moto(environ, call.body)
+        except Exception as e:
+            if not isinstance(e, (NotImplementedError, ModuleNotFoundError)) and not no_such_service(call):
+                raise
+            traceback.print_exc()
+            status, data = 501, b""
+        if (
+            status == 501
+            or status in (404, 500)
+            and (data[:9].lower() == b"<!doctype" or b"Not yet implemented" in data)
+        ):
+            raise Refuse(
+                "NotInMockkitTerraform",
+                f"mockkit-terraform does not have {call.service}:{call.operation} yet. AWS does. See docs/limits.md.",
+                400,
+            )
+        return status, headers, data
+
     def corrected(self, environ, body):
         call = Call(environ, body)
         key = (call.service, call.operation)
@@ -187,7 +216,7 @@ class Layer:
             if key in INSTEAD:
                 call.answer = INSTEAD[key](call)
                 return call.written(call.answer)
-            status, headers, data = self.ask_moto(environ, call.body)
+            status, headers, data = self.ask_moto_or_say(environ, call)
             if not AFTER[key]:
                 return status, headers, data
             low = {k.lower(): v for k, v in headers.items()}
@@ -222,4 +251,8 @@ class Layer:
         except Exception:
             traceback.print_exc()
             print("the rule for", key, "failed", file=sys.stderr, flush=True)
-            raise
+            # as an error of the request: an error of the server would be repeated for minutes
+            text = (
+                f"mockkit-terraform made a mistake in {key[0]}:{key[1]}. Please open an issue with the log of the mock."
+            )
+            return call.written(ServiceException("MistakeInMockkitTerraform", text), 400)

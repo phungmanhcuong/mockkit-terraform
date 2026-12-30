@@ -25,7 +25,9 @@ import score
 
 LIMIT = 99.0  # percent of all values
 SETS = [
-    s for s in ("seen", "refused", "held-back-a", "held-back-b", "held-back-c") if (HERE / "recordings" / s).exists()
+    s
+    for s in ("seen", "refused", "network", "held-back-a", "held-back-b", "held-back-c", "held-back-d")
+    if (HERE / "recordings" / s).exists()
 ]
 ALL = [(s, p) for s in SETS for p in score.recordings(s)]
 name = lambda x: x if isinstance(x, str) else x.name.split(".")[0]

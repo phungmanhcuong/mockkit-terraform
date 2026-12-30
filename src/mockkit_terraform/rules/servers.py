@@ -11,6 +11,7 @@ from moto.ec2.models.instances import Instance
 
 from ..layer import ACCOUNT, Refuse, after, backend, before, instead, now
 from ..people import ME
+from ..shelves import SHELVES
 from .iam import fixed
 
 MANAGED = {"Managed": False, "HiddenByDefault": False}
@@ -54,7 +55,8 @@ def vpcs(call):
 def routes(call):
     one = call.operation == "CreateRouteTable"
     for t in [call.answer["RouteTable"]] if one else call.answer["RouteTables"]:
-        t.setdefault("PropagatingVgws", [])
+        spread = SHELVES["ec2", call.region, "vgw routes"]
+        t["PropagatingVgws"] = [{"GatewayId": g} for r, g in spread if r == t["RouteTableId"]]
     if one and call.params.get("ClientToken"):
         call.answer["ClientToken"] = call.params["ClientToken"]
 
@@ -163,6 +165,7 @@ def rule_must_exist(call):
         cidrs = [r.ip_range["CidrIp"]] if r.ip_range.get("CidrIp") else []
         six = [r.ip_range["CidrIpv6"]] if r.ip_range.get("CidrIpv6") else []
         pairs = [r.source_group["GroupId"]] if r.source_group.get("GroupId") else []
+        lists = [r.prefix_list_id] if r.prefix_list_id else []
         for p in call.params.get("IpPermissions") or []:
             if str(p.get("IpProtocol")) != str(r.ip_protocol) or port(p.get("FromPort"), r.ip_protocol) != port(
                 r.from_port, r.ip_protocol
@@ -172,11 +175,12 @@ def rule_must_exist(call):
                 {x["CidrIp"] for x in p.get("IpRanges") or []} & set(cidrs)
                 or {x["CidrIpv6"] for x in p.get("Ipv6Ranges") or []} & set(six)
                 or {x.get("GroupId") for x in p.get("UserIdGroupPairs") or []} & set(pairs)
+                or {x.get("PrefixListId") for x in p.get("PrefixListIds") or []} & set(lists)
             )
             if hit:
                 gone.append((r, next(iter(hit))))
         if r.id in ids:
-            gone.append((r, (pairs or six or cidrs)[0]))
+            gone.append((r, (pairs or six or cidrs or lists)[0]))
     if not have and not gone and call.params.get("IpPermissions") is None and not ids:
         return
     if not gone:
@@ -193,6 +197,8 @@ def rule_must_exist(call):
             **(
                 {"ReferencedGroupId": x}
                 if str(x).startswith("sg-")
+                else {"PrefixListId": x}
+                if str(x).startswith("pl-")
                 else {"CidrIpv6": x}
                 if ":" in str(x)
                 else {"CidrIpv4": x}
@@ -550,7 +556,9 @@ def balancer_ends(call):
     b = call.state().load_balancers.get(call.params["LoadBalancerArn"])
     if b is not None and b.subnets:
         ec2 = backend("ec2", call.region)
-        subnet = b.subnets[0] if hasattr(b.subnets[0], "cidr_block") else ec2.get_subnet(b.subnets[0])
+        inner = b.scheme == "internal"
+        subnet = b.subnets[0]
+        subnet = subnet if hasattr(subnet, "cidr_block") else ec2.get_subnet(subnet)
         ip, link = f"3.{random.randrange(1, 255)}.{random.randrange(1, 255)}.{random.randrange(1, 255)}", None
         link = {
             "AllocationId": hexid("eipalloc"),
@@ -560,11 +568,12 @@ def balancer_ends(call):
             "PublicIp": ip,
         }
         inside = subnet.cidr_block.rsplit(".", 1)[0] + ".20"
+        link = {} if inner else {"Association": link}  # only a public one has a public address
         ENDED.append(
             (
                 now(),
                 {
-                    "Association": link,
+                    **link,
                     "Attachment": {
                         "AttachTime": now(),
                         "AttachmentId": hexid("eni-attach"),
@@ -588,7 +597,7 @@ def balancer_ends(call):
                     "OwnerId": ACCOUNT,
                     "PublicDnsName": "",
                     "PrivateIpAddress": inside,
-                    "PrivateIpAddresses": [{"Association": link, "Primary": True, "PrivateIpAddress": inside}],
+                    "PrivateIpAddresses": [{**link, "Primary": True, "PrivateIpAddress": inside}],
                     "RequesterId": "amazon-elb",
                     "RequesterManaged": True,
                     "SourceDestCheck": True,
@@ -612,7 +621,7 @@ def cards_of_ended_balancers(call):
     First they are attached, then they are detached, then they are there alone, then they are gone."""
     for since, card in ENDED:
         age, c = (now() - since).total_seconds(), {k: v for k, v in card.items()}
-        if age >= 8:
+        if age >= 10:
             continue
         if age >= 5:
             c.pop("Attachment")
@@ -942,7 +951,7 @@ def refreshes(call):
 def way_out(call):
     p, ec2 = call.params, backend("ec2", call.region)
     subnets = [ec2.subnets[z][s] for s in p.get("Subnets") or [] for z in ec2.subnets if s in ec2.subnets[z]]
-    if subnets and p.get("Scheme", "internet-facing") == "internet-facing":
+    if subnets and p.get("Type") != "gateway" and p.get("Scheme", "internet-facing") == "internet-facing":
         vpc = subnets[0].vpc_id
         if not any(g.vpc and g.vpc.id == vpc for g in ec2.internet_gateways.values()):
             raise Refuse("InvalidSubnet", f"VPC {vpc} has no internet gateway", 400)
@@ -1105,6 +1114,13 @@ def balancers(call):
         real = call.state().load_balancers[b["LoadBalancerArn"]]
         if real.dns_name.startswith(real.name + "-1."):
             real.dns_name = real.dns_name.replace("-1.", f"-{random.randrange(10**8, 10**9)}.", 1)
+            if real.scheme == "internal":
+                real.dns_name = "internal-" + real.dns_name
+            if not real.security_groups and call.params.get("Type", "application") == "application":
+                vpc = b["VpcId"]
+                real.security_groups = [backend("ec2", call.region).get_default_security_group(vpc).id]
+        if real.security_groups:
+            b["SecurityGroups"] = list(real.security_groups)
         b.update(
             DNSName=real.dns_name,
             CanonicalHostedZoneId=ZONES.get(call.region, b["CanonicalHostedZoneId"]),

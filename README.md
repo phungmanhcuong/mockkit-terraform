@@ -31,6 +31,7 @@ It is [moto](https://github.com/getmoto/moto) with rules where real AWS answers 
 | 🎯 **Checked against real AWS** | 159 recorded flows with 20,903 requests; at least 99.6% of the compared values are the same ([evidence](docs/evidence.md)) |
 | 🚫 **Refuses what AWS refuses** | Unknown roles, keys that S3 may not use, a wrong container port, and [more](docs/services.md#what-real-aws-refused) |
 | 📬 **Resources that work** | Send a message, store a file, start a workflow, end a server, and look at what happened |
+| 🌐 **Networks and APIs** | Network Firewall, transit gateways, VPN, Route 53, WAF, API Gateway, Cognito and more ([list](docs/networks.md)) |
 | 🔑 **Rights of your pipeline** | Give it the policy of your CI role, and a missing permission fails the test ([guide](docs/pipeline-rights.md)) |
 | 🤫 **Silent mistakes too** | A queue drops messages that its policy does not allow, as on AWS, and no error tells you |
 | ⚡ **Fast end** | `--fast` stops when every `run` has passed: nothing is deleted one by one |
@@ -160,6 +161,7 @@ Since then their differences became rules too. All numbers and the method: <a hr
 | [Getting started](docs/getting-started.md) | Install, the provider block, first test, using what was made, CI, and what to do when something is wrong |
 | [Which test, when](docs/which-test.md) | `validate`, `mock_provider`, this mock or real AWS; tests that would not notice a mistake; rules for coding agents |
 | [May my pipeline do this?](docs/pipeline-rights.md) | Find a missing permission of the CI role before AWS does, and what this cannot find |
+| [Networks, APIs and sign-in](docs/networks.md) | Network Firewall, VPC, transit gateway, VPN, Route 53, WAF, API Gateway, Cognito, GuardDuty: which resources work, and how sure we are |
 | [Which AWS services were compared](docs/services.md) | Every operation in the recordings, with its score, and everything that AWS refused |
 | [What it cannot do](docs/limits.md) | Read this before you trust a green test |
 | [Evidence](docs/evidence.md) | What was recorded on real AWS, how it is compared, and how to check it yourself |

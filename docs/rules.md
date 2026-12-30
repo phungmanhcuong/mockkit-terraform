@@ -1,8 +1,14 @@
 # Add a rule
 
-[Back](../README.md)
+A rule says where AWS answers in another way than moto. It lives in `src/mockkit_terraform/rules/`, in the file of its service.
 
-A rule says where AWS answers in another way than moto. It lives in `src/mockkit_terraform/rules/`, in the file of its service. There are three kinds:
+```mermaid
+flowchart TB
+    Q{"What does<br/>AWS do?"}
+    Q -->|"refuses what moto accepts"| B["@before"]
+    Q -->|"answers with other values"| A["@after"]
+    Q -->|"answers, and moto cannot"| I["@instead"]
+```
 
 ```python
 @before("sqs", "CreateQueue")
@@ -24,8 +30,22 @@ def pattern(call):
     return {"Result": True}
 ```
 
-`call.params` is what was asked, `call.answer` what the program will get, `call.state()` the state of moto for this service and region.
+| In a rule | Is |
+|---|---|
+| `call.params` | What was asked |
+| `call.answer` | What the program will get; an `@after` rule changes it |
+| `call.state()` | The state of moto for this service and region |
+| `raise Refuse(code, message, status)` | The error that the program gets |
+| `raise Ready(answer)` | The complete answer already, from a `@before` rule |
 
-1. **Start with an answer of real AWS,** not with the documentation. Write its exact words.
-2. **Write the rule for all names,** never for one recording.
-3. **Run the recordings:** `uv run pytest`. They must stay at 99% or more.
+## What a new rule needs
+
+1. **An answer of real AWS,** with its exact words. If there is only the documentation, say so in the rule.
+2. **A rule for all names,** never for one recording.
+3. **A test** that fails without it.
+4. **The recordings:** `uv run pytest`. Each set must stay at 99% or more.
+
+## moto is fixed to one version
+
+The rules change the inside of moto, so `pyproject.toml` names exactly one version, 5.2.7. For a new one: change the number, run
+the recordings, correct what differs, then run `uv run python tools/measure.py`.

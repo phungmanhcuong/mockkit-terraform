@@ -9,6 +9,7 @@
 """
 
 import copy
+import csv
 import gzip
 import re
 import sys
@@ -73,6 +74,14 @@ def test_accepted_and_refused_like_aws(group, path):
 def test_at_least_99_percent(group):
     rows = [r for g, p in ALL if g == group for r in played(p)[1]]
     assert percent(rows) >= LIMIT, f"{percent(rows):.2f}% of {len(rows)} values are the same\n{show(rows, 30)}"
+
+
+@pytest.mark.parametrize("group", SETS)
+def test_the_documents_give_these_numbers(group):
+    with (HERE.parent / "docs/data/scores.csv").open() as f:
+        said = {r["recordings"]: float(r["now"]) for r in csv.DictReader(f)}[group]
+    now = percent([r for g, p in ALL if g == group for r in played(p)[1]])
+    assert abs(now - said) <= 0.3, f"docs say {said}, now {now:.2f}: run tools/measure.py and tools/gen_docs.py"
 
 
 # -- the tests of the tests

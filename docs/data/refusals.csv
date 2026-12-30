@@ -1,0 +1,35 @@
+service,operation,code,message
+autoscaling,CreateAutoScalingGroup,ValidationError,"You must use a valid fully-formed launch template. The architecture 'arm64' of the specified instance type does not match the architecture 'x86_64' of the specified AMI. Specify an instance type and an AMI that have matching architectures, and try again. You can use 'describe-instance-types' or 'describe-images' to discover the architecture of the instance type or AMI."
+cloudfront,CreateDistributionWithTags,InvalidWebACLId,Web ACL is not accessible by the requester.
+cloudtrail,CreateTrail,InvalidCloudWatchLogsRoleArnException,Access denied. Verify in IAM that the role has adequate trust relationships.
+cloudtrail,PutEventSelectors,InvalidEventSelectorsException,One or more DataResources.Values values are invalid.
+dynamodb,CreateTable,ResourceInUseException,Table already exists: tftest-00000000-up1-orders
+dynamodb,GetItem,ValidationException,The provided key element does not match the schema
+dynamodb,PutItem,ConditionalCheckFailedException,The conditional request failed
+dynamodb,PutItem,ValidationException,One or more parameter values were invalid: Missing the key key in the item
+dynamodb,UpdateContinuousBackups,ContinuousBackupsUnavailableException,Backups are being enabled for the table: tftest-00000000-fi1-done. Please retry later
+ec2,CreateLaunchTemplate,InvalidUserData.Malformed,Invalid BASE64 encoding of user data.
+ec2,CreateSubnet,InvalidSubnet.Conflict,The CIDR '10.0.32.0/20' conflicts with another subnet
+ec2,DeleteSecurityGroup,DependencyViolation,resource sg-0bfec369ea83bf012 has a dependent object
+ec2,GetInstanceUefiData,InvalidInstanceID.Malformed,The instance ID 'ami-02b71b5edb3df9408' is malformed
+ecs,CreateService,InvalidParameterException,The container app did not have a container port 8080 defined.
+iam,CreateRole,MalformedPolicyDocument,"Invalid principal in policy: ""AWS"":""arn:aws:iam::111122223333:role/tftest-00000000-ac1-tool"""
+kms,CreateKey,MalformedPolicyDocumentException,Policy contains a statement with one or more invalid principals.
+kms,Decrypt,AccessDeniedException,"User: arn:aws:iam::111122223333:user/terraform is not authorized to perform: kms:Decrypt on resource: arn:aws:kms:us-east-1:111122223333:key/8ab07fe7-e781-4a7f-bda0-b550eb23811f because no resource-based policy allows the kms:Decrypt action. Go to https://us-east-1.console.aws.amazon.com/iam/home?region=us-east-1#/authorization-details/c3hy557v0qf27b531okt0b1i6 for complete details, or call the GetRequestAuthorizationDetails API with the following authorization id: c3hy557v0qf27b531okt0b1i6"
+kms,Decrypt,DisabledException,arn:aws:kms:us-east-1:111122223333:key/e5cb08fe-1024-47c4-b443-2f33e0bc6c91 is disabled.
+kms,Decrypt,InvalidCiphertextException,
+kms,Decrypt,KMSInvalidStateException,arn:aws:kms:us-east-1:111122223333:key/2cd5b8b6-0db1-4f2a-9d76-f0b747a2615b is pending deletion.
+kms,UpdateAlias,ValidationException,Aliases must refer to keys. Not aliases
+lambda,CreateFunction,InvalidParameterValueException,The role defined for the function cannot be assumed by Lambda.
+lambda,UpdateAlias,InvalidParameterValueException,Invalid function version 2. Function version 2 is already included in routing configuration.
+lambda,UpdateAlias,ValidationException,"1 validation error detected: Value '{$LATEST=0.1}' at 'routingConfig.additionalVersionWeights' failed to satisfy constraint: Map keys must satisfy constraint: [Member must have length less than or equal to 1024, Member must have length greater than or equal to 1, Member must satisfy regular expression pattern: [0-9]+]"
+s3,CreateBucket,BucketAlreadyOwnedByYou,Your previous request to create the named bucket succeeded and you already own it.
+s3,DeleteBucket,BucketNotEmpty,The bucket you tried to delete is not empty. You must delete all versions in the bucket.
+s3,GetObject,KMS.DisabledException,arn:aws:kms:us-east-1:111122223333:key/e5cb08fe-1024-47c4-b443-2f33e0bc6c91 is disabled.
+s3,GetObject,KMS.KMSInvalidStateException,arn:aws:kms:us-east-1:111122223333:key/2cd5b8b6-0db1-4f2a-9d76-f0b747a2615b is pending deletion.
+s3,PutBucketReplication,InvalidRequest,Versioning must be 'Enabled' on the bucket to apply a replication configuration
+s3,PutBucketVersioning,PermanentRedirect,The bucket you are attempting to access must be addressed using the specified endpoint. Please send all future requests to this endpoint.
+s3,PutObject,KMS.DisabledException,arn:aws:kms:us-east-1:111122223333:key/e5cb08fe-1024-47c4-b443-2f33e0bc6c91 is disabled.
+s3,PutPublicAccessBlock,PermanentRedirect,The bucket you are attempting to access must be addressed using the specified endpoint. Please send all future requests to this endpoint.
+sns,Publish,InvalidParameter,Invalid parameter: The topic should either have ContentBasedDeduplication enabled or MessageDeduplicationId provided explicitly
+sqs,CreateQueue,InvalidParameterValue,"Value {""deadLetterTargetArn"":""arn:aws:sqs:us-east-1:111122223333:tftest-00000000-op2-ledger-failed"",""maxReceiveCount"":3} for parameter RedrivePolicy is invalid. Reason: Dead-letter queue must be same type of queue as the source.."

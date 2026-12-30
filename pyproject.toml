@@ -44,3 +44,4 @@ ignore = ["E731", "E741", "B023"]  # short helpers next to where they are used
 "src/mockkit_terraform/layer.py" = ["E501"]
 "src/mockkit_terraform/wire.py" = ["E501"]
 "tests/*" = ["E501", "E402"]
+"tools/*" = ["E501", "E402"]
